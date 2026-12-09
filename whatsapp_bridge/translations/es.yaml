@@ -1,0 +1,19 @@
+configuration:
+  api_port:
+    name: "Puerto HTTP API"
+    description: "Puerto de escucha del servidor HTTP para /health, /api/ha-send y la interfaz web."
+  api_key:
+    name: "API Key (opcional)"
+    description: "Si se define, los pedidos a /api/ha-send y /api/send deben incluir cabecera X-API-Key o Authorization: Bearer."
+  allow_cors:
+    name: "Habilitar CORS + Red Privada"
+    description: "Permite que portales web locales de Home Assistant (como Astrology Studio) envíen directo desde el navegador."
+  default_country_code:
+    name: "Código de país por defecto"
+    description: "Prefijo telefónico internacional usado cuando el destinatario se ingresa sin código de país (ej. 598)."
+  log_level:
+    name: "Nivel de log"
+    description: "Detalle de registros de conexión en consola e interfaz."
+  auto_reconnect:
+    name: "Reconexión automática"
+    description: "Reintenta reconectar automáticamente el WebSocket de WhatsApp ante microcortes."

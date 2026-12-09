@@ -1,0 +1,9 @@
+build_from:
+  aarch64: alpine:3.21
+  amd64: alpine:3.21
+  armv7: alpine:3.21
+labels:
+  org.opencontainers.image.title: "WhatsApp Bridge Studio"
+  org.opencontainers.image.description: "Puente ultraligero de WhatsApp (Go/whatsmeow) con vinculación QR por Ingress y API HTTP para Home Assistant."
+  org.opencontainers.image.source: "https://github.com/dariogemi/ha-whatsapp-bridge-app"
+  org.opencontainers.image.licenses: "MIT"

@@ -1,0 +1,19 @@
+configuration:
+  api_port:
+    name: "HTTP API Port"
+    description: "Port exposed by the WhatsApp Bridge HTTP server inside the container."
+  api_key:
+    name: "API Key (optional)"
+    description: "If set, requests to /api/ha-send, /api/send, and /api/config must send X-API-Key or Authorization: Bearer."
+  allow_cors:
+    name: "Enable CORS & Private Network headers"
+    description: "Allows Home Assistant browser portals (like Astrology Studio) to send directly from the browser."
+  default_country_code:
+    name: "Default Country Code"
+    description: "Country calling code prepended when recipient lacks a country prefix (e.g., 598 for Uruguay)."
+  log_level:
+    name: "Log Level"
+    description: "Verbosity of internal WhatsApp client logs."
+  auto_reconnect:
+    name: "Auto Reconnect"
+    description: "Automatically re-establish WhatsApp WebSocket on temporary drops."

@@ -1,0 +1,38 @@
+name: "WhatsApp Bridge Studio"
+version: "1.0.0"
+slug: "whatsapp_bridge"
+description: "Puente ultraligero de WhatsApp (Go/whatsmeow) con vinculación QR por Ingress, logs en vivo y envío de PDF/PNG desde Home Assistant."
+url: "https://github.com/dariogemi/ha-whatsapp-bridge-app"
+arch:
+  - aarch64
+  - amd64
+  - armv7
+startup: application
+boot: auto
+init: false
+ingress: true
+ingress_port: 8765
+panel_icon: "mdi:whatsapp"
+panel_title: "WhatsApp Bridge"
+ports:
+  "8765/tcp": 8765
+ports_description:
+  "8765/tcp": "Puerto HTTP API (/health, /api/ha-send, /api/send y panel web)"
+map:
+  - type: data
+    path: /data
+    read_only: false
+options:
+  api_port: 8765
+  api_key: ""
+  allow_cors: true
+  default_country_code: "598"
+  log_level: "info"
+  auto_reconnect: true
+schema:
+  api_port: "port"
+  api_key: "password?"
+  allow_cors: "bool"
+  default_country_code: "str"
+  log_level: "list(debug|info|warn|error)"
+  auto_reconnect: "bool"
