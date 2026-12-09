@@ -3,6 +3,7 @@ version: "1.0.0"
 slug: "whatsapp_bridge"
 description: "Puente ultraligero de WhatsApp (Go/whatsmeow) con vinculación QR por Ingress, logs en vivo y envío de PDF/PNG desde Home Assistant."
 url: "https://github.com/dariogemi/ha-whatsapp-bridge-app"
+image: "ghcr.io/dariogemi/whatsapp-bridge-{arch}"
 arch:
   - aarch64
   - amd64
