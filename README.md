@@ -149,3 +149,8 @@ action:
 
 - Built for personal home automation and self-hosted notifications. Use responsibly and in accordance with WhatsApp Terms of Service.
 - Licensed under the [MIT License](LICENSE).
+
+
+## Disclaimer
+
+This project is not affiliated with, authorized, or endorsed by WhatsApp or any of its subsidiaries. WhatsApp and related names and marks are trademarks of their respective owners. It relies on an unofficial client, and WhatsApp does not allow bots or unofficial clients, so there is no guarantee your account will not be blocked. For critical business use, prefer the [official WhatsApp Business API](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview) or providers such as Twilio.

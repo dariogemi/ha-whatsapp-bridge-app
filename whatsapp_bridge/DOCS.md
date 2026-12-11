@@ -31,3 +31,8 @@ rest_command:
 - `POST /api/ha-send`: envía texto o archivo descargado desde `media_url` (`recipient`, `message`, `media_url`, `filename`).
 - `POST /api/send`: envío compatible con rutas locales.
 - `GET /api/qr.png`, `POST /api/reconnect`, `POST /api/logout`, `GET /api/logs`.
+
+
+## Disclaimer
+
+This project is not affiliated with, authorized, or endorsed by WhatsApp or any of its subsidiaries. WhatsApp and related names and marks are trademarks of their respective owners. It relies on an unofficial client, and WhatsApp does not allow bots or unofficial clients, so there is no guarantee your account will not be blocked. For critical business use, prefer the [official WhatsApp Business API](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview) or providers such as Twilio.

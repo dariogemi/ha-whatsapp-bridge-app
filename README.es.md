@@ -147,3 +147,8 @@ action:
 
 - Proyecto de uso personal para domótica y notificaciones autoalojadas. Úsalo de forma responsable respetando los Términos de Servicio de WhatsApp.
 - Distribuido bajo [Licencia MIT](LICENSE).
+
+
+## Aviso legal
+
+Este proyecto no está afiliado, autorizado ni respaldado por WhatsApp ni por sus filiales. WhatsApp y las marcas relacionadas pertenecen a sus respectivos dueños. Usa un cliente no oficial y WhatsApp no permite bots ni clientes no oficiales, por lo que no hay garantía de que tu cuenta no sea bloqueada. Para uso empresarial crítico, usá la [API oficial de WhatsApp Business](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview) o proveedores como Twilio.
