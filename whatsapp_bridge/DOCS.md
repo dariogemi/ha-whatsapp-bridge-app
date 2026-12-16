@@ -6,7 +6,7 @@
     Powered by native Go (<code>whatsmeow</code>) · ~30 MB RAM · Zero Chromium · Zero Cloud Fees
   </p>
   <p>
-    <img src="https://img.shields.io/badge/Bridge%20&%20HACS-2.1.0-gold.svg" alt="Version 2.1.0" />
+    <img src="https://img.shields.io/badge/Bridge%20&%20HACS-2.1.1-gold.svg" alt="Version 2.1.1" />
     <img src="https://img.shields.io/badge/RAM-~30%20MB-34d399.svg" alt="~30 MB RAM" />
     <img src="https://img.shields.io/badge/Arch-aarch64%20%7C%20amd64%20%7C%20armv7-blue.svg" alt="Architectures" />
     <img src="https://img.shields.io/badge/Home%20Assistant-Ingress%20Ready-41BDF5.svg" alt="Ingress Ready" />

@@ -11,7 +11,7 @@
     </a>
   </p>
   <p>
-    <img src="https://img.shields.io/badge/Version-2.1.0-gold.svg" alt="Version 2.1.0" />
+    <img src="https://img.shields.io/badge/Version-2.1.1-gold.svg" alt="Version 2.1.1" />
     <img src="https://img.shields.io/badge/RAM-~30%20MB-34d399.svg" alt="~30 MB RAM" />
     <img src="https://img.shields.io/badge/Arch-aarch64%20%7C%20amd64%20%7C%20armv7-blue.svg" alt="Architectures" />
     <img src="https://img.shields.io/badge/Go-whatsmeow-00ADD8.svg" alt="Go whatsmeow" />

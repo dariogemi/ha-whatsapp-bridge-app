@@ -7,6 +7,7 @@ import importlib.util
 import json
 from pathlib import Path
 import py_compile
+import struct
 import sys
 import types
 import unittest
@@ -89,7 +90,24 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertTrue(data["config_flow"])
         self.assertEqual(data["requirements"], [])
         self.assertEqual(data["iot_class"], "local_push")
-        self.assertEqual(data["version"], "2.1.0")
+        self.assertEqual(data["version"], "2.1.1")
+        self.assertIn("messaging_notifications.chat_apps", data.get("categories", []))
+
+    def test_brand_assets_exist_and_dimensions(self) -> None:
+        brand_dir = COMP_DIR / "brand"
+        expected_dims = {
+            "icon.png": (256, 256),
+            "icon@2x.png": (512, 512),
+            "logo.png": (512, 128),
+            "logo@2x.png": (1024, 256),
+        }
+        for fname, dims in expected_dims.items():
+            fpath = brand_dir / fname
+            self.assertTrue(fpath.is_file(), f"missing brand asset {fname}")
+            raw = fpath.read_bytes()
+            self.assertEqual(raw[:8], b"\x89PNG\r\n\x1a\n")
+            w, h = struct.unpack(">II", raw[16:24])
+            self.assertEqual((w, h), dims, f"unexpected dimensions for {fname}")
 
     def test_translations_and_services_yaml(self) -> None:
         strings = json.loads((COMP_DIR / "strings.json").read_text(encoding="utf-8"))

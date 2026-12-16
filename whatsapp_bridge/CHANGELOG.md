@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.1.1 — Local Brand Assets & HACS Default Store Compliance
+- **Local Brand Assets (`custom_components/whatsapp_studio/brand/`):** added native `icon.png`, `icon@2x.png`, `logo.png`, and `logo@2x.png` served by Home Assistant 2026.3+ Brands Proxy API.
+- **Zero-Warning Hassfest & HACS Validation:** added `CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)` in `__init__.py`, added `"categories"` (`messaging_notifications.chat_apps`, `messaging_notifications.push_notifications`) in `manifest.json`, and removed `ignore: brands` from CI.
+
 ## 2.1.0 — Docker Standalone, Disappearing Messages, Switches, Admin Tools & German i18n
 - **Docker Standalone + `WA_*` Env Overrides (`config.go`, `main.go`, `docker-compose.yml`):** ejecución directa sin HA Supervisor (HA Container / Core) con detección automática de entorno y soporte de 21 variables de entorno `WA_*`.
 - **Mensajes temporales (`expiration`) y API de presencia (`POST /api/presence`):** soporte de `expiration` (segundos) en `send_message`, `send_broadcast`, `/api/ha-send` y `/api/send`, además de estado `recording` automático mientras Assist sintetiza notas de voz TTS Opus.
