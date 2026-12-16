@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.1
+- **Fix esquema Home Assistant Supervisor:** cambiado `webhook_url` de `"url?"` a `"str?"` en `config.yaml` (con validación HTTP/HTTPS en Go) para evitar el error `expected a URL` cuando `webhook_url` queda vacío `""`.
+
 ## 1.1.0
 - **Seguridad reforzada:** autenticación `api_key` aplicada a todos los endpoints `/api/*` (con comparación en tiempo constante y `require_api_key` opcional ≥ 16 caracteres), validación de Ingress por IP de Supervisor (`172.30.32.2`) y protección anti-path-traversal en `media_path` (rechazando guardar entrantes bajo `/config/www`).
 - **Vinculación dual:** código QR clásico + emparejamiento por **código numérico de 8 dígitos** (`POST /api/pair-phone`) desde el panel web.

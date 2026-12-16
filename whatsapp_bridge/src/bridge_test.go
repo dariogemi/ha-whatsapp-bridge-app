@@ -117,6 +117,21 @@ func TestValidateMediaPathAndConfig(t *testing.T) {
 	if err := validateConfig(&cfgBad); err == nil {
 		t.Fatalf("expected validateConfig to reject media_download_path under /config/www")
 	}
+
+	cfgHookOK := defaultConfig()
+	cfgHookOK.WebhookURL = ""
+	if err := validateConfig(&cfgHookOK); err != nil {
+		t.Fatalf("expected empty webhook_url to pass, got %v", err)
+	}
+	cfgHookOK.WebhookURL = "https://example.com/hook"
+	if err := validateConfig(&cfgHookOK); err != nil {
+		t.Fatalf("expected valid https webhook_url to pass, got %v", err)
+	}
+	cfgHookBad := defaultConfig()
+	cfgHookBad.WebhookURL = "ftp://bad"
+	if err := validateConfig(&cfgHookBad); err == nil {
+		t.Fatalf("expected ftp://bad webhook_url to fail validateConfig")
+	}
 }
 
 func TestMetaStorePollResolutionAndEvents(t *testing.T) {

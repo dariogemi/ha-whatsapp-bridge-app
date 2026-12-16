@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,7 +13,7 @@ import (
 )
 
 const (
-	bridgeVersion          = "1.1.0"
+	bridgeVersion          = "1.1.1"
 	defaultAccountID       = "default"
 	supervisorIngressIP    = "172.30.32.2"
 	maxDownloadBytes       = 50 * 1024 * 1024 // 50 MB outbound media_url
@@ -170,6 +171,14 @@ func validateConfig(cfg *AppConfig) error {
 			if hasPathPrefix(filepath.ToSlash(resolved), "/config/www") {
 				return fmt.Errorf("media_download_path symlink resolves inside /config/www")
 			}
+		}
+	}
+
+	cfg.WebhookURL = strings.TrimSpace(cfg.WebhookURL)
+	if cfg.WebhookURL != "" {
+		u, err := url.Parse(cfg.WebhookURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return fmt.Errorf("invalid webhook_url: must be http or https with host")
 		}
 	}
 
