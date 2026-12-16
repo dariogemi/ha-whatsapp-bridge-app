@@ -38,6 +38,7 @@
           "add_target": "Agregar destino notify (contacto o grupo)",
           "remove_target": "Eliminar destino notify",
           "assist_settings": "Puente 1-Clic con Home Assistant Assist (Texto y Voz)",
+          "admin_settings": "Alertas Proactivas y Comandos de Admin",
           "settings": "Ajustes generales"
         }
       },
@@ -74,11 +75,21 @@
           "assist_tts_entity": "Entidad TTS para responder con audio (ej. tts.piper)",
           "assist_reply_voice": "Cuándo responder con nota de voz"
         }
+      },
+      "admin_settings": {
+        "title": "Alertas y Comandos de Administrador",
+        "description": "Recibí avisos de arranque/reconexión de HA y controlá el puente desde WhatsApp (!wa-status, !wa-diagnose, !wa-logs, !wa-reconnect, !wa-help).",
+        "data": {
+          "admin_numbers": "Teléfonos de administrador (separados por coma, sin +)",
+          "admin_alerts_enabled": "Enviar alertas proactivas al iniciar HA o reconectar",
+          "admin_commands_enabled": "Permitir comandos !wa-* desde estos números"
+        }
       }
     },
     "error": {
       "invalid_target": "Ingresá un nombre y un destino válidos.",
-      "assist_requires_numbers": "Ingresá al menos un teléfono autorizado antes de activar Assist."
+      "assist_requires_numbers": "Ingresá al menos un teléfono autorizado antes de activar Assist.",
+      "admin_requires_numbers": "Ingresá al menos un teléfono de administrador antes de activar alertas o comandos."
     }
   },
   "entity": {
@@ -97,7 +108,12 @@
     "button": {
       "reconnect": { "name": "Reconectar WhatsApp" },
       "refresh_groups": { "name": "Actualizar Grupos" },
-      "diagnostic_test": { "name": "Autotest de Diagnóstico" }
+      "diagnostic_test": { "name": "Autotest de Diagnóstico" },
+      "logout": { "name": "Cerrar Sesión / Nuevo QR" }
+    },
+    "switch": {
+      "assist_enabled": { "name": "Puente Home Assistant Assist" },
+      "admin_alerts_enabled": { "name": "Alertas Proactivas de Admin" }
     }
   },
   "device_automation": {

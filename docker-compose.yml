@@ -1,0 +1,31 @@
+services:
+  whatsapp-bridge:
+    # For Raspberry Pi / ARM64 use: ghcr.io/dariogemi/whatsapp-bridge-aarch64:latest
+    # For ARMv7 use: ghcr.io/dariogemi/whatsapp-bridge-armv7:latest
+    image: ghcr.io/dariogemi/whatsapp-bridge-amd64:latest
+    container_name: whatsapp-bridge-studio
+    restart: unless-stopped
+    ports:
+      - "8765:8765"
+    volumes:
+      - ./data:/data
+      - ./media:/media/whatsapp
+    environment:
+      # Core
+      WA_API_PORT: "8765"
+      WA_DEFAULT_COUNTRY_CODE: "598"
+      WA_LOG_LEVEL: "info"
+      WA_AUTO_RECONNECT: "true"
+      WA_ALLOW_CORS: "true"
+      # Optional security (keep require_api_key=false for open LAN / Astrology Studio compatibility)
+      WA_REQUIRE_API_KEY: "false"
+      # WA_API_KEY: "replace-with-at-least-16-char-random-secret"
+      # Optional incoming filters & media
+      WA_INCOMING_MESSAGES_MODE: "all"
+      WA_INCOMING_LOG_LEVEL: "COMPACT"
+      WA_MEDIA_DOWNLOAD_PATH: "/media/whatsapp"
+      WA_MEDIA_MAX_MB: "25"
+      WA_MEDIA_RETENTION_DAYS: "14"
+      # Optional anti-ban tuning
+      WA_TYPING_SIMULATION: "false"
+      WA_BROADCAST_DELAY_MS: "1500"

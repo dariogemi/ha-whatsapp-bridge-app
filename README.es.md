@@ -11,7 +11,7 @@
     </a>
   </p>
   <p>
-    <img src="https://img.shields.io/badge/Versión-2.0.0-gold.svg" alt="Versión 2.0.0" />
+    <img src="https://img.shields.io/badge/Versión-2.1.0-gold.svg" alt="Versión 2.1.0" />
     <img src="https://img.shields.io/badge/RAM-~30%20MB-34d399.svg" alt="~30 MB RAM" />
     <img src="https://img.shields.io/badge/Arch-aarch64%20%7C%20amd64%20%7C%20armv7-blue.svg" alt="Arquitecturas" />
     <img src="https://img.shields.io/badge/Go-whatsmeow-00ADD8.svg" alt="Go whatsmeow" />
@@ -32,10 +32,11 @@ Convertí WhatsApp en un canal de doble vía privado y sin costos por mensaje pa
 - **Alertas con Foto y Video de Cámaras** — Enviá capturas instantáneas de timbre o detección de personas directo desde tus automatizaciones.
 - **Encuestas Interactivas de Seguridad** — Preguntá *"Movimiento en la entrada — ¿qué hacemos?"* (`POST /api/poll`) y dispará acciones en HA según lo que vote la familia (`action_ids`).
 - **Grupos Familiares, Canales y `@Menciones`** — Copiá el ID de cualquier grupo o canal en 1 clic desde el explorador integrado, mencioná personas o actualizá el nombre y foto del grupo.
-- **Eventos de Calendario, GPS y PDFs** — Enviá recordatorios agendables en WhatsApp, ubicaciones, vCards, informes PDF, fotos *ver una vez* (`view_once`) y notas de voz Ogg Opus.
+- **Eventos de Calendario, GPS, Temporales y PDFs** — Enviá recordatorios agendables en WhatsApp, ubicaciones, vCards, informes PDF, fotos *ver una vez* (`view_once`), mensajes temporales (`expiration`), presencia (`recording`/`composing`) y notas de voz Ogg Opus.
 - **Multi-Cuenta Nativa (~35 MB RAM totales)** — Ejecutá múltiples números de WhatsApp dentro del mismo add-on (`+ Nueva Cuenta` en la UI, cabecera `X-Account-ID`, sesiones separadas) sin contenedores extra ni licencias pagas.
-- **Puente 1-Clic con HA Assist (Texto y Notas de Voz)** — Habilitá números autorizados desde Opciones en HACS para hablar con Assist usando `stt` → `conversation.process` → respuesta por texto o nota de voz Opus vía `tts`.
-- **Pack de Blueprints Oficiales y OpenAPI 3.0** — Importá 3 automatizaciones listas desde `blueprints/automation/whatsapp_studio/` y explorá `GET /api/openapi.json` directo en el panel.
+- **Puente 1-Clic con HA Assist (Texto y Notas de Voz)** — Habilitá números autorizados desde Opciones en HACS (o desde la entidad `switch`) para hablar con Assist usando `stt` → `conversation.process` → respuesta por texto o nota de voz Opus (mostrando *grabando audio...*) vía `tts`.
+- **Docker Standalone y Control Admin** — Ejecutá fuera de HA OS con [`docker-compose.yml`](docker-compose.yml) y variables `WA_*` ([Guía Standalone](docs/DOCKER_STANDALONE.md)), recibí alertas proactivas de arranque/reconexión y usá `!wa-status` / `!wa-diagnose` / `!wa-logs` desde números admin autorizados.
+- **Blueprints Oficiales, OpenAPI 3.0 e i18n EN/ES/DE** — Importá 3 automatizaciones listas desde `blueprints/automation/whatsapp_studio/`, consultá [`docs/EXAMPLES.md`](docs/EXAMPLES.md) y explorá `GET /api/openapi.json` directo en el panel.
 - **Automatizaciones en Tiempo Real** — Escuchá mensajes entrantes, votos de encuestas y reacciones por WebSocket (`/api/ws`) o webhook firmado con HMAC, con resolución LID → teléfono y listas blancas.
 
 ---
@@ -78,7 +79,11 @@ La mayoría de los puentes autoalojados ejecutan **WhatsApp Web dentro de Chromi
 1. Abrí **HACS → Integraciones → ⋮ → Repositorios personalizados**.
 2. Pegá `https://github.com/dariogemi/ha-whatsapp-bridge-app` con categoría **Integración**, descargá **WhatsApp Bridge Studio** y reiniciá Home Assistant.
 3. Ve a **Ajustes → Dispositivos y servicios → Añadir integración → WhatsApp Bridge Studio** y conectá a `http://local-whatsapp-bridge:8765` (o el Hostname/IP de tu add-on + `api_key` opcional).
-4. Usá directamente desde la interfaz las acciones `whatsapp_studio.*`, entidades `notify` por contacto/grupo, sensores de estado y mensajes, botones de diagnóstico y triggers nativos (`message_received`, `poll_vote_received`, `reaction_received`).
+4. Usá directamente desde la interfaz las acciones `whatsapp_studio.*` (incluyendo envío multi-destinatario, temporizador `expiration` y tabla de grupos en notificaciones), entidades `notify` por contacto/grupo, switches para Assist y Alertas Admin, sensores con atributos del último evento, botones de sesión/diagnóstico y triggers nativos (`message_received`, `poll_vote_received`, `reaction_received`).
+
+### Opción 3 — Docker Standalone (HA Container / Core)
+
+Consultá [`docs/DOCKER_STANDALONE.md`](docs/DOCKER_STANDALONE.md) y [`docker-compose.yml`](docker-compose.yml) para correr el puente Go en cualquier servidor Docker usando variables `WA_*`. Más recetas en [`docs/EXAMPLES.md`](docs/EXAMPLES.md).
 
 ---
 

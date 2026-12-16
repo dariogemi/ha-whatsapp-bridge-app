@@ -6,7 +6,7 @@
     Powered by native Go (<code>whatsmeow</code>) · ~30 MB RAM · Zero Chromium · Zero Cloud Fees
   </p>
   <p>
-    <img src="https://img.shields.io/badge/Bridge%20&%20HACS-2.0.0-gold.svg" alt="Version 2.0.0" />
+    <img src="https://img.shields.io/badge/Bridge%20&%20HACS-2.1.0-gold.svg" alt="Version 2.1.0" />
     <img src="https://img.shields.io/badge/RAM-~30%20MB-34d399.svg" alt="~30 MB RAM" />
     <img src="https://img.shields.io/badge/Arch-aarch64%20%7C%20amd64%20%7C%20armv7-blue.svg" alt="Architectures" />
     <img src="https://img.shields.io/badge/Home%20Assistant-Ingress%20Ready-41BDF5.svg" alt="Ingress Ready" />
@@ -91,10 +91,13 @@ Install the companion **`whatsapp_studio`** custom integration via HACS to get n
 
 Use **Configure** on the integration entry anytime to add saved contacts or groups as native `notify` entities, enable the **1-Click Home Assistant Assist Bridge** (answer authorized text and voice notes via STT → Assist → TTS), or call actions directly in Automations (`whatsapp_studio.send_message`, `whatsapp_studio.send_poll`, `whatsapp_studio.send_event`, `whatsapp_studio.send_broadcast`, `whatsapp_studio.react`, `whatsapp_studio.edit_message`, `whatsapp_studio.get_groups`, and more).
 
-### Official Blueprints & Multi-Account Support (`v2.0.0`)
+### Official Blueprints, Multi-Account & Standalone Docker (`v2.1.0`)
 - **Multi-Account in One Add-on (~35 MB total RAM):** Click **+ Nueva Cuenta** in the Studio Web UI to link additional WhatsApp numbers cleanly inside the same container (`X-Account-ID` / `?account_id=<id>`), then add extra entries in Home Assistant targeting each `account_id`.
+- **Docker Standalone Ready (`WA_*` env vars):** Run outside HA OS / Supervisor using [`docker-compose.yml`](https://github.com/dariogemi/ha-whatsapp-bridge-app/blob/main/docker-compose.yml) and [Standalone Guide](https://github.com/dariogemi/ha-whatsapp-bridge-app/blob/main/docs/DOCKER_STANDALONE.md).
+- **Disappearing Messages, Switches & Admin Tools:** Add `expiration` (seconds) to alerts, toggle Assist/Admin Alerts from native `switch` entities, use `!wa-status` / `!wa-diagnose` / `!wa-logs` from authorized admin numbers, and inspect matching groups via `create_notification: true`.
 - **3 Ready-to-Import Blueprints** in [`blueprints/automation/whatsapp_studio/`](https://github.com/dariogemi/ha-whatsapp-bridge-app/tree/main/blueprints/automation/whatsapp_studio): Camera Motion Alert + Actionable Poll, Daily Home Digest, and Keyword Command + Emoji Reaction.
 - **Interactive OpenAPI 3.0 Spec:** Available live at `GET /api/openapi.json` and inside the **Configuración & API** tab with 1-click *Copy cURL*.
+- **Full EN / ES / DE Translations:** Native English, Spanish, and German localization in HACS.
 
 ---
 
@@ -304,8 +307,9 @@ action:
 | `GET` | `/api/groups` | List joined groups & subscribed channels (`?refresh=true` bypasses 60s cache). |
 | `POST` | `/api/group/subject` | Update group name (`group` or `group_id`, `subject`). |
 | `POST` | `/api/group/picture` | Update group photo (`group` or `group_id`, `media_url` or allowlisted `media_path`). |
-| `POST` | `/api/ha-send` | Send text/media from URL (`recipient`/`number`/`group`/`group_id`, `message`, `media_url`, `filename`, `mentions`, `reply_to`, `gif_playback`, `view_once`, `typing`). Returns `message_id` & `chat_jid`. |
+| `POST` | `/api/ha-send` | Send text/media from URL (`recipient`/`number`/`group`/`group_id`, `message`, `media_url`, `filename`, `mentions`, `reply_to`, `gif_playback`, `view_once`, `typing`, `expiration`). Returns `message_id` & `chat_jid`. |
 | `POST` | `/api/send` | Same rich options using allowlisted container `media_path` (`/media`, `/share`, `/config/www`). |
+| `POST` | `/api/presence` | Update chat or account presence (`composing`, `recording`, `paused`, `available`, `unavailable`). |
 | `POST` | `/api/poll` | Send interactive poll (`question`, `options` [2–12], `allow_multiple_answers`, `action_ids`). |
 | `POST` | `/api/event` | Send calendar event (`name`, `start_time`, optional `end_time`, `location`, `description`, `join_link`, `call_type`). |
 | `POST` | `/api/location` | Send GPS pin (`latitude`, `longitude`, `name`, `address`). |

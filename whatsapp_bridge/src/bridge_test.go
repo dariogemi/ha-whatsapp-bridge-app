@@ -367,9 +367,81 @@ func TestMultiAccountRegistryAndOpenAPI(t *testing.T) {
 		t.Fatalf("expected openapi 3.0.3, got %v", spec["openapi"])
 	}
 	paths, _ := spec["paths"].(map[string]interface{})
-	for _, must := range []string{"/health", "/api/accounts", "/api/ha-send", "/api/poll", "/api/ws"} {
+	for _, must := range []string{"/health", "/api/accounts", "/api/ha-send", "/api/poll", "/api/presence", "/api/ws"} {
 		if _, ok := paths[must]; !ok {
 			t.Fatalf("missing OpenAPI path %s", must)
 		}
+	}
+}
+
+func TestApplyEnvOverridesAndStandaloneConfig(t *testing.T) {
+	t.Setenv("WA_API_PORT", "9876")
+	t.Setenv("WA_API_KEY", "0123456789abcdef0123456789abcdef")
+	t.Setenv("WA_REQUIRE_API_KEY", "true")
+	t.Setenv("WA_DEFAULT_COUNTRY_CODE", "+54")
+	t.Setenv("WA_ALLOWED_NUMBERS", "15550199999, 15550198888")
+	t.Setenv("WA_TYPING_SIMULATION", "true")
+	t.Setenv("WA_BROADCAST_DELAY_MS", "2200")
+
+	cfg := defaultConfig()
+	if cfg.RequireAPIKey || cfg.APIKey != "" {
+		t.Fatalf("default config must keep open LAN compatibility (require_api_key=false, api_key='')")
+	}
+
+	applyEnvOverrides(&cfg)
+	if err := validateConfig(&cfg); err != nil {
+		t.Fatalf("expected env-overridden config to validate, got %v", err)
+	}
+	if cfg.APIPort != 9876 || cfg.DefaultCountryCode != "54" || !cfg.TypingSimulation || cfg.BroadcastDelayMs != 2200 {
+		t.Fatalf("unexpected env override values: %+v", cfg)
+	}
+	if len(cfg.AllowedNumbers) != 2 || cfg.AllowedNumbers[0] != "15550199999" || cfg.AllowedNumbers[1] != "15550198888" {
+		t.Fatalf("unexpected allowed numbers from env: %#v", cfg.AllowedNumbers)
+	}
+}
+
+func TestBuildContextInfoExpirationAndPresenceEndpoint(t *testing.T) {
+	if ci := buildContextInfo(nil, "", "", "598", nil, 0); ci != nil {
+		t.Fatalf("expected nil ContextInfo when mentions, reply, and expiration are all empty")
+	}
+
+	ciExp := buildContextInfo(nil, "", "", "598", nil, 86400)
+	if ciExp == nil || ciExp.GetExpiration() != 86400 {
+		t.Fatalf("expected ContextInfo.Expiration=86400, got %#v", ciExp)
+	}
+
+	secret := "presence-secret-at-least-16-chars"
+	cfg := defaultConfig()
+	cfg.RequireAPIKey = true
+	cfg.APIKey = secret
+	mgr := NewBridgeManager(cfg, "", false, t.TempDir(), nil)
+	defer mgr.Close()
+
+	handler := mgr.buildMux()
+
+	// Unauthenticated request rejected
+	reqUnauth := httptest.NewRequest(http.MethodPost, "/api/presence", bytes.NewBufferString(`{"state":"available"}`))
+	wUnauth := httptest.NewRecorder()
+	handler.ServeHTTP(wUnauth, reqUnauth)
+	if wUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without API key, got %d", wUnauth.Code)
+	}
+
+	// Invalid presence state -> 400
+	reqBad := httptest.NewRequest(http.MethodPost, "/api/presence", bytes.NewBufferString(`{"state":"dancing"}`))
+	reqBad.Header.Set("X-API-Key", secret)
+	wBad := httptest.NewRecorder()
+	handler.ServeHTTP(wBad, reqBad)
+	if wBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on invalid presence state, got %d", wBad.Code)
+	}
+
+	// Valid presence state while WA disconnected -> 502
+	reqDisc := httptest.NewRequest(http.MethodPost, "/api/presence", bytes.NewBufferString(`{"recipient":"15550199999","state":"recording"}`))
+	reqDisc.Header.Set("X-API-Key", secret)
+	wDisc := httptest.NewRecorder()
+	handler.ServeHTTP(wDisc, reqDisc)
+	if wDisc.Code != http.StatusBadGateway {
+		t.Fatalf("expected 502 when WhatsApp is disconnected, got %d", wDisc.Code)
 	}
 }

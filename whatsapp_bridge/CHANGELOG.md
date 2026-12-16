@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.1.0 — Docker Standalone, Disappearing Messages, Switches, Admin Tools & German i18n
+- **Docker Standalone + `WA_*` Env Overrides (`config.go`, `main.go`, `docker-compose.yml`):** ejecución directa sin HA Supervisor (HA Container / Core) con detección automática de entorno y soporte de 21 variables de entorno `WA_*`.
+- **Mensajes temporales (`expiration`) y API de presencia (`POST /api/presence`):** soporte de `expiration` (segundos) en `send_message`, `send_broadcast`, `/api/ha-send` y `/api/send`, además de estado `recording` automático mientras Assist sintetiza notas de voz TTS Opus.
+- **Multi-destinatario directo en `whatsapp_studio.send_message`:** acepta un número único, texto separado por comas o lista YAML (despachando automáticamente vía cola anti-ban cuando hay >1 destinatario).
+- **Nuevas entidades y controles HACS:** plataforma `switch` (`Home Assistant Assist Bridge` y `Admin Proactive Alerts` sin reiniciar WebSocket), botón **Delete Session / New QR** (`POST /api/logout`), atributos de último mensaje/evento en el sensor de estado, y `name_filter` + `create_notification` (tabla Markdown en notificaciones) en `whatsapp_studio.get_groups`.
+- **Alertas Proactivas y Comandos de Admin (`admin_tools.py`):** avisos opcionales al iniciar HA o reconectar tras caída (con duración) y comandos autorizados por WhatsApp (`!wa-status`, `!wa-diagnose`, `!wa-logs`, `!wa-reconnect`, `!wa-help`).
+- **Traducción Alemana (`de.json`) y CI Automático (`.github/workflows/validate.yaml`):** soporte completo EN/ES/DE + validación automática con Hassfest, HACS Action, `go test` y `unittest`.
+
 ## 2.0.0 — Suite Premium (Multi-Cuenta + HA Assist Voz/Texto + Blueprints + OpenAPI)
 - **Multi-Cuenta Nativa en 1 solo contenedor (`accounts.go`):** ejecuta múltiples números de WhatsApp simultáneos (~35 MB RAM totales) con perfiles separados bajo `/data/store/accounts/<id>`, migración transparente de `"default"`, endpoints `/api/accounts`, cabecera `X-Account-ID` / `?account_id=`, selector de cuentas en el panel Studio e instancias múltiples en la integración HACS (`account_id`).
 - **Puente 1-Clic con Home Assistant Assist (`assist_bridge.py`):** respondé consultas de texto y **notas de voz** desde números autorizados usando HA **STT** (`stt.*`) → `conversation.process` → respuesta en texto o nota de voz **Opus TTS** (`tts.*`), configurable directo desde la UI de opciones en HACS.

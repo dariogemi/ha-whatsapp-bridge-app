@@ -33,7 +33,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         name=entry.title,
         manufacturer="WhatsApp Bridge Studio",
         model="Go whatsmeow Gateway",
-        sw_version=str(coordinator.status.get("version", "2.0.0")),
+        sw_version=str(coordinator.status.get("version", "2.1.0")),
         configuration_url=coordinator.client.http_base,
     )
 
@@ -44,6 +44,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Reload entry when options (e.g. notify targets) change."""
+    coordinator: WhatsAppStudioCoordinator | None = hass.data.get(DOMAIN, {}).get(
+        entry.entry_id
+    )
+    if coordinator is not None and coordinator.consume_skip_reload():
+        return
     await hass.config_entries.async_reload(entry.entry_id)
 
 

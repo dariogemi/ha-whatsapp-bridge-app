@@ -38,6 +38,7 @@
           "add_target": "Add notify destination (contact or group)",
           "remove_target": "Remove notify destination",
           "assist_settings": "Home Assistant Assist 1-Click Bridge (Text & Voice)",
+          "admin_settings": "Admin Alerts & Diagnostic Commands",
           "settings": "General settings"
         }
       },
@@ -74,11 +75,21 @@
           "assist_tts_entity": "TTS Entity for Voice Replies (optional, e.g. tts.piper)",
           "assist_reply_voice": "When to reply with a voice note"
         }
+      },
+      "admin_settings": {
+        "title": "Admin Alerts & Diagnostic Commands",
+        "description": "Receive proactive connection/startup alerts and control the bridge from WhatsApp (!wa-status, !wa-diagnose, !wa-logs, !wa-reconnect, !wa-help).",
+        "data": {
+          "admin_numbers": "Admin phone numbers (comma-separated, no +)",
+          "admin_alerts_enabled": "Send proactive HA startup & reconnect alerts",
+          "admin_commands_enabled": "Allow !wa-* admin commands from these numbers"
+        }
       }
     },
     "error": {
       "invalid_target": "Provide both a name and a destination.",
-      "assist_requires_numbers": "Enter at least one authorized phone number before enabling Assist."
+      "assist_requires_numbers": "Enter at least one authorized phone number before enabling Assist.",
+      "admin_requires_numbers": "Enter at least one admin phone number before enabling Admin Alerts or Commands."
     }
   },
   "entity": {
@@ -97,7 +108,12 @@
     "button": {
       "reconnect": { "name": "Reconnect WhatsApp" },
       "refresh_groups": { "name": "Refresh Groups" },
-      "diagnostic_test": { "name": "Diagnostic Self-Test" }
+      "diagnostic_test": { "name": "Diagnostic Self-Test" },
+      "logout": { "name": "Delete Session / New QR" }
+    },
+    "switch": {
+      "assist_enabled": { "name": "Home Assistant Assist Bridge" },
+      "admin_alerts_enabled": { "name": "Admin Proactive Alerts" }
     }
   },
   "device_automation": {

@@ -1,0 +1,140 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "WhatsApp Bridge Studio verbinden",
+        "description": "Gib die lokale URL deines WhatsApp Bridge Studio Add-ons oder Standalone-Containers ein.",
+        "data": {
+          "name": "Instanzname",
+          "bridge_url": "Bridge-URL",
+          "account_id": "Konto-ID (z. B. default oder work)",
+          "api_key": "API-Schlüssel (optional)",
+          "map_poll_actions": "mobile_app_notification_action bei Umfrage-Stimmen auslösen"
+        }
+      },
+      "reauth_confirm": {
+        "title": "WhatsApp Bridge Studio neu authentifizieren",
+        "description": "Die Bridge unter {bridge_url} hat den gespeicherten API-Schlüssel abgelehnt. Bitte aktuellen Schlüssel eingeben.",
+        "data": {
+          "api_key": "API-Schlüssel"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "WhatsApp Bridge Studio ist unter dieser URL nicht erreichbar.",
+      "invalid_auth": "Ungültiger oder fehlender API-Schlüssel.",
+      "unknown": "Unerwarteter Fehler bei der Kommunikation mit der Bridge."
+    },
+    "abort": {
+      "already_configured": "Diese WhatsApp Bridge Studio Instanz ist bereits konfiguriert.",
+      "reauth_successful": "Erneute Authentifizierung erfolgreich."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "WhatsApp Bridge Studio Optionen",
+        "menu_options": {
+          "add_target": "Notify-Ziel hinzufügen (Kontakt oder Gruppe)",
+          "remove_target": "Notify-Ziel entfernen",
+          "assist_settings": "Home Assistant Assist 1-Klick-Bridge (Text & Sprache)",
+          "admin_settings": "Admin-Warnungen & Diagnosebefehle",
+          "settings": "Allgemeine Einstellungen"
+        }
+      },
+      "add_target": {
+        "title": "Notify-Ziel hinzufügen",
+        "description": "Erstellt eine native Home Assistant Notify-Entität für diesen Chat oder diese Gruppe.",
+        "data": {
+          "name": "Zielname (z. B. Familie)",
+          "target_type": "Zieltyp",
+          "destination": "Telefonnummer, Gruppenname oder Gruppen-ID"
+        }
+      },
+      "remove_target": {
+        "title": "Notify-Ziel entfernen",
+        "data": {
+          "target_index": "Zu entfernendes Ziel"
+        }
+      },
+      "settings": {
+        "title": "Allgemeine Einstellungen",
+        "data": {
+          "map_poll_actions": "Umfrage-action_ids auf mobile_app_notification_action Events abbilden"
+        }
+      },
+      "assist_settings": {
+        "title": "Home Assistant Assist Bridge (1-Klick)",
+        "description": "Erlaubt autorisierten WhatsApp-Absendern, per Text oder Sprachnachricht mit Home Assistant Assist zu sprechen.",
+        "data": {
+          "assist_enabled": "WhatsApp -> Assist Bridge aktivieren",
+          "assist_allowed_numbers": "Autorisierte Rufnummern (kommagetrennt, ohne +)",
+          "assist_prefix": "Befehlspräfix (in Gruppen erforderlich, in Direktnachrichten optional)",
+          "assist_agent_id": "Conversation Agent-ID (optional, leer = Standard-Assist)",
+          "assist_stt_entity": "STT-Entität für Sprachnachrichten (z. B. stt.whisper)",
+          "assist_tts_entity": "TTS-Entität für Sprachantworten (z. B. tts.piper)",
+          "assist_reply_voice": "Wann als Sprachnachricht antworten"
+        }
+      },
+      "admin_settings": {
+        "title": "Admin-Warnungen & Diagnosebefehle",
+        "description": "Erhalte proaktive Start-/Wiederverbindungs-Meldungen und steuere die Bridge per WhatsApp (!wa-status, !wa-diagnose, !wa-logs, !wa-reconnect, !wa-help).",
+        "data": {
+          "admin_numbers": "Admin-Rufnummern (kommagetrennt, ohne +)",
+          "admin_alerts_enabled": "Proaktive HA-Start- & Reconnect-Warnungen senden",
+          "admin_commands_enabled": "!wa-* Admin-Befehle von diesen Nummern erlauben"
+        }
+      }
+    },
+    "error": {
+      "invalid_target": "Bitte sowohl einen Namen als auch ein Ziel angeben.",
+      "assist_requires_numbers": "Gib mindestens eine autorisierte Rufnummer ein, bevor Assist aktiviert wird.",
+      "admin_requires_numbers": "Gib mindestens eine Admin-Rufnummer ein, bevor Warnungen oder Befehle aktiviert werden."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "whatsapp_connected": { "name": "WhatsApp Verbunden" },
+      "bridge_reachable": { "name": "Bridge Erreichbar" },
+      "qr_pending": { "name": "QR-Kopplung Ausstehend" }
+    },
+    "sensor": {
+      "connection_state": { "name": "Verbindungsstatus" },
+      "linked_account": { "name": "Verknüpftes Konto" },
+      "messages_sent": { "name": "Gesendete Nachrichten" },
+      "messages_received": { "name": "Empfangene Nachrichten" },
+      "messages_failed": { "name": "Fehlgeschlagene Nachrichten" }
+    },
+    "button": {
+      "reconnect": { "name": "WhatsApp Neu Verbinden" },
+      "refresh_groups": { "name": "Gruppen Aktualisieren" },
+      "diagnostic_test": { "name": "Diagnose-Selbsttest" },
+      "logout": { "name": "Sitzung Löschen / Neuer QR" }
+    },
+    "switch": {
+      "assist_enabled": { "name": "Home Assistant Assist Bridge" },
+      "admin_alerts_enabled": { "name": "Proaktive Admin-Warnungen" }
+    }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "message_received": "WhatsApp-Nachricht empfangen",
+      "poll_vote_received": "WhatsApp-Umfrage-Stimme empfangen",
+      "reaction_received": "WhatsApp-Emoji-Reaktion empfangen"
+    }
+  },
+  "issues": {
+    "auth_failed": {
+      "title": "Authentifizierung für {name} fehlgeschlagen",
+      "description": "WhatsApp Bridge Studio hat den gespeicherten API-Schlüssel abgelehnt. Führe die erneute Authentifizierung unter Einstellungen → Geräte & Dienste durch."
+    },
+    "session_unlinked": {
+      "title": "WhatsApp-Sitzung getrennt ({name})",
+      "description": "Dein WhatsApp-Gerät wurde abgemeldet. Öffne das WhatsApp Bridge Studio Ingress-Panel oder prüfe deine Benachrichtigungen für den neuen QR-Code."
+    },
+    "bridge_unreachable": {
+      "title": "{name} nicht erreichbar",
+      "description": "Home Assistant konnte {url} nicht erreichen. Stelle sicher, dass das WhatsApp Bridge Studio Add-on bzw. der Container läuft."
+    }
+  }
+}

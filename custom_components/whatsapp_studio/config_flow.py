@@ -19,6 +19,9 @@ from .const import (
     ASSIST_REPLY_NEVER,
     ASSIST_REPLY_ON_VOICE,
     CONF_ACCOUNT_ID,
+    CONF_ADMIN_ALERTS_ENABLED,
+    CONF_ADMIN_COMMANDS_ENABLED,
+    CONF_ADMIN_NUMBERS,
     CONF_API_KEY,
     CONF_ASSIST_AGENT_ID,
     CONF_ASSIST_ALLOWED_NUMBERS,
@@ -156,7 +159,7 @@ class WhatsAppStudioOptionsFlow(OptionsFlow):
     ) -> ConfigFlowResult:
         return self.async_show_menu(
             step_id="init",
-            menu_options=["add_target", "remove_target", "assist_settings", "settings"],
+            menu_options=["add_target", "remove_target", "assist_settings", "admin_settings", "settings"],
         )
 
     async def async_step_add_target(
@@ -276,3 +279,39 @@ class WhatsAppStudioOptionsFlow(OptionsFlow):
             }
         )
         return self.async_show_form(step_id="assist_settings", data_schema=schema, errors=errors)
+
+    async def async_step_admin_settings(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            alerts_on = bool(user_input.get(CONF_ADMIN_ALERTS_ENABLED, False))
+            cmds_on = bool(user_input.get(CONF_ADMIN_COMMANDS_ENABLED, False))
+            raw_nums = (user_input.get(CONF_ADMIN_NUMBERS) or "").strip()
+            allowed = parse_allowed_numbers(raw_nums)
+            if (alerts_on or cmds_on) and not allowed:
+                errors["base"] = "admin_requires_numbers"
+            else:
+                new_opts = {
+                    **self._config_entry.options,
+                    CONF_ADMIN_NUMBERS: raw_nums,
+                    CONF_ADMIN_ALERTS_ENABLED: alerts_on,
+                    CONF_ADMIN_COMMANDS_ENABLED: cmds_on,
+                }
+                return self.async_create_entry(title="", data=new_opts)
+
+        opts = self._config_entry.options
+        schema = vol.Schema(
+            {
+                vol.Optional(CONF_ADMIN_NUMBERS, default=str(opts.get(CONF_ADMIN_NUMBERS, ""))): str,
+                vol.Required(
+                    CONF_ADMIN_ALERTS_ENABLED,
+                    default=bool(opts.get(CONF_ADMIN_ALERTS_ENABLED, False)),
+                ): bool,
+                vol.Required(
+                    CONF_ADMIN_COMMANDS_ENABLED,
+                    default=bool(opts.get(CONF_ADMIN_COMMANDS_ENABLED, False)),
+                ): bool,
+            }
+        )
+        return self.async_show_form(step_id="admin_settings", data_schema=schema, errors=errors)

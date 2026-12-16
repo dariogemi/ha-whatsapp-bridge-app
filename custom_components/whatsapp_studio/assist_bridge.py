@@ -134,6 +134,12 @@ class WhatsAppAssistBridge:
         )
 
         if wants_voice:
+            try:
+                await self.coordinator.client.async_send_presence(
+                    {"recipient": target_jid, "state": "recording"}
+                )
+            except Exception:
+                pass
             ogg_path = await self._synthesize_ogg_voice(reply_text, tts_entity)
             if ogg_path:
                 try:

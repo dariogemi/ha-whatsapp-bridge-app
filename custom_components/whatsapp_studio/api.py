@@ -175,6 +175,15 @@ class WhatsAppStudioClient:
     async def async_reconnect(self) -> dict[str, Any]:
         return await self._request("POST", "/api/reconnect", payload={}, timeout_sec=15)
 
+    async def async_logout(self) -> dict[str, Any]:
+        return await self._request("POST", "/api/logout", payload={}, timeout_sec=15)
+
+    async def async_get_logs(self) -> dict[str, Any]:
+        return await self._request("GET", "/api/logs", timeout_sec=15)
+
+    async def async_send_presence(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._request("POST", "/api/presence", payload=payload, timeout_sec=10)
+
     async def async_list_accounts(self) -> dict[str, Any]:
         return await self._request("GET", "/api/accounts", timeout_sec=10)
 

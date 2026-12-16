@@ -787,6 +787,7 @@ func (m *BridgeManager) buildMux() http.Handler {
 	mux.HandleFunc("/api/location", m.handleLocation)
 	mux.HandleFunc("/api/contact", m.handleContact)
 	mux.HandleFunc("/api/mark-read", m.handleMarkRead)
+	mux.HandleFunc("/api/presence", m.handlePresence)
 	mux.HandleFunc("/api/broadcast", m.handleBroadcast)
 	mux.HandleFunc("/api/jobs", m.handleJobs)
 	mux.HandleFunc("/api/jobs/", m.handleJobs)
@@ -877,6 +878,7 @@ func (r *AccountRegistry) buildMux() http.Handler {
 	mux.HandleFunc("/api/location", r.forAccount((*BridgeManager).handleLocation))
 	mux.HandleFunc("/api/contact", r.forAccount((*BridgeManager).handleContact))
 	mux.HandleFunc("/api/mark-read", r.forAccount((*BridgeManager).handleMarkRead))
+	mux.HandleFunc("/api/presence", r.forAccount((*BridgeManager).handlePresence))
 	mux.HandleFunc("/api/broadcast", r.forAccount((*BridgeManager).handleBroadcast))
 	mux.HandleFunc("/api/jobs", r.forAccount((*BridgeManager).handleJobs))
 	mux.HandleFunc("/api/jobs/", r.forAccount((*BridgeManager).handleJobs))
@@ -892,33 +894,54 @@ func main() {
 
 	cfg := defaultConfig()
 	haManaged := false
+	effectiveCfgPath := *cfgFlag
 
+	storeDir := cfg.StoreDir
+	if *storeFlag != "" {
+		storeDir = *storeFlag
+	}
+	if envStore := strings.TrimSpace(os.Getenv("WA_STORE_DIR")); envStore != "" {
+		storeDir = envStore
+	}
+	if storeDir == "" {
+		storeDir = "./store"
+	}
+
+	hasHAOptions := false
 	if *haFlag != "" {
+		if _, err := os.Stat(*haFlag); err == nil {
+			hasHAOptions = true
+		}
+	}
+	hasSupervisor := strings.TrimSpace(os.Getenv("SUPERVISOR_TOKEN")) != ""
+
+	if *haFlag != "" && (hasHAOptions || hasSupervisor) {
 		haManaged = true
+		effectiveCfgPath = ""
 		if raw, err := os.ReadFile(*haFlag); err == nil {
 			_ = json.Unmarshal(raw, &cfg)
 		}
-	} else if *cfgFlag != "" {
-		if raw, err := os.ReadFile(*cfgFlag); err == nil {
+	} else {
+		if effectiveCfgPath == "" {
+			effectiveCfgPath = filepath.Join(storeDir, "config.json")
+		}
+		if raw, err := os.ReadFile(effectiveCfgPath); err == nil {
 			_ = json.Unmarshal(raw, &cfg)
-		} else {
+		} else if *cfgFlag != "" {
 			_ = os.MkdirAll(filepath.Dir(*cfgFlag), 0755)
 			b, _ := json.MarshalIndent(cfg, "", "  ")
 			_ = os.WriteFile(*cfgFlag, b, 0644)
 		}
 	}
 
+	applyEnvOverrides(&cfg)
+	if envStore := strings.TrimSpace(os.Getenv("WA_STORE_DIR")); envStore != "" {
+		storeDir = envStore
+	}
+
 	if err := validateConfig(&cfg); err != nil {
 		fmt.Fprintf(os.Stderr, "[FATAL] Invalid configuration: %v\n", err)
 		os.Exit(1)
-	}
-
-	storeDir := cfg.StoreDir
-	if *storeFlag != "" {
-		storeDir = *storeFlag
-	}
-	if storeDir == "" {
-		storeDir = "./store"
 	}
 
 	metaPath := filepath.Join(storeDir, "bridge_meta.db")
@@ -928,7 +951,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	reg, err := NewAccountRegistry(cfg, *cfgFlag, haManaged, storeDir, meta)
+	reg, err := NewAccountRegistry(cfg, effectiveCfgPath, haManaged, storeDir, meta)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "[FATAL] Failed creating account registry: %v\n", err)
 		os.Exit(1)

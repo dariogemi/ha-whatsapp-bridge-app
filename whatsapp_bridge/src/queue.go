@@ -316,6 +316,7 @@ func (m *BridgeManager) handleBroadcast(w http.ResponseWriter, r *http.Request) 
 		GifPlayback   bool     `json:"gif_playback"`
 		ViewOnce      bool     `json:"view_once"`
 		Typing        *bool    `json:"typing"`
+		Expiration    uint32   `json:"expiration"`
 		BroadcastDelay int     `json:"broadcast_delay_ms"`
 		Sync          bool     `json:"sync"`
 	}
@@ -375,6 +376,7 @@ func (m *BridgeManager) handleBroadcast(w http.ResponseWriter, r *http.Request) 
 			GifPlayback: req.GifPlayback,
 			ViewOnce:    req.ViewOnce,
 			Typing:      req.Typing,
+			Expiration:  req.Expiration,
 		},
 		delayMs: delayMs,
 	}

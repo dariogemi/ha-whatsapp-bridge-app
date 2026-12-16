@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+import re
 from typing import Any
 
 import voluptuous as vol
 
+from homeassistant.components import persistent_notification
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
@@ -17,10 +19,27 @@ from .coordinator import WhatsAppStudioCoordinator
 
 ATTR_CONFIG_ENTRY_ID = "config_entry_id"
 
+
+def parse_recipient_targets(raw: str | list[str] | None) -> list[str]:
+    """Parse single recipient, CSV string, or list of targets into clean target strings."""
+    if not raw:
+        return []
+    if isinstance(raw, list):
+        items = [str(item) for item in raw]
+    else:
+        items = re.split(r"[,;\n\r]+", str(raw))
+    cleaned: list[str] = []
+    for item in items:
+        t = item.strip()
+        if t and t not in cleaned:
+            cleaned.append(t)
+    return cleaned
+
+
 TARGET_FIELDS = {
     vol.Optional("config_entry_id"): cv.string,
-    vol.Optional("recipient"): cv.string,
-    vol.Optional("number"): cv.string,
+    vol.Optional("recipient"): vol.Any(cv.string, [cv.string]),
+    vol.Optional("number"): vol.Any(cv.string, [cv.string]),
     vol.Optional("group"): cv.string,
     vol.Optional("group_id"): cv.string,
 }
@@ -44,6 +63,7 @@ SEND_MESSAGE_SCHEMA = vol.Schema(
         vol.Optional("gif_playback", default=False): cv.boolean,
         vol.Optional("view_once", default=False): cv.boolean,
         vol.Optional("typing"): cv.boolean,
+        vol.Optional("expiration"): vol.All(vol.Coerce(int), vol.Range(min=0)),
     }
 )
 
@@ -102,6 +122,7 @@ SEND_BROADCAST_SCHEMA = vol.Schema(
         vol.Optional("gif_playback", default=False): cv.boolean,
         vol.Optional("view_once", default=False): cv.boolean,
         vol.Optional("typing"): cv.boolean,
+        vol.Optional("expiration"): vol.All(vol.Coerce(int), vol.Range(min=0)),
         vol.Optional("broadcast_delay_ms"): vol.Coerce(int),
         vol.Optional("sync", default=False): cv.boolean,
     }
@@ -136,6 +157,8 @@ GET_GROUPS_SCHEMA = vol.Schema(
     {
         vol.Optional("config_entry_id"): cv.string,
         vol.Optional("refresh", default=False): cv.boolean,
+        vol.Optional("name_filter", default=""): cv.string,
+        vol.Optional("create_notification", default=False): cv.boolean,
     }
 )
 
@@ -174,10 +197,92 @@ def _resolve_coordinator(hass: HomeAssistant, entry_id: str | None) -> WhatsAppS
     return next(iter(entries.values()))
 
 
+async def _call_send_message(
+    coord: WhatsAppStudioCoordinator, data: dict[str, Any]
+) -> dict[str, Any]:
+    payload = dict(data)
+    has_group = bool(str(payload.get("group") or "").strip() or str(payload.get("group_id") or "").strip())
+    targets: list[str] = []
+    if not has_group:
+        if payload.get("recipient"):
+            targets = parse_recipient_targets(payload.get("recipient"))
+        elif payload.get("number"):
+            targets = parse_recipient_targets(payload.get("number"))
+
+    if len(targets) > 1:
+        bcast_payload: dict[str, Any] = {
+            "targets": targets,
+            "message": payload.get("message", ""),
+            "media_url": payload.get("media_url", ""),
+            "media_path": payload.get("media_path", ""),
+            "filename": payload.get("filename", ""),
+            "gif_playback": bool(payload.get("gif_playback", False)),
+            "view_once": bool(payload.get("view_once", False)),
+            "sync": len(targets) <= 5,
+        }
+        if payload.get("mentions"):
+            bcast_payload["mentions"] = payload["mentions"]
+        if "typing" in payload:
+            bcast_payload["typing"] = payload["typing"]
+        if "expiration" in payload:
+            bcast_payload["expiration"] = payload["expiration"]
+        res = await coord.client.async_send_broadcast(bcast_payload)
+        coord.record_last_event(
+            "message_sent",
+            chat=", ".join(targets[:3]),
+            content=str(payload.get("message") or "[media]"),
+        )
+        return res
+
+    if len(targets) == 1:
+        if payload.get("recipient"):
+            payload["recipient"] = targets[0]
+        elif payload.get("number"):
+            payload["number"] = targets[0]
+
+    res = await coord.client.async_send_message(payload)
+    target_label = (
+        targets[0]
+        if targets
+        else str(payload.get("group_id") or payload.get("group") or "")
+    )
+    coord.record_last_event(
+        "message_sent",
+        chat=target_label,
+        content=str(payload.get("message") or "[media]"),
+    )
+    return res
+
+
 async def _call_get_groups(
     coord: WhatsAppStudioCoordinator, data: dict[str, Any]
 ) -> dict[str, Any]:
     groups = await coord.async_refresh_groups(force=bool(data.get("refresh", False)))
+    name_filter = str(data.get("name_filter") or "").strip().lower()
+    if name_filter:
+        groups = [
+            g
+            for g in groups
+            if name_filter in str(g.get("name") or "").lower()
+            or name_filter in str(g.get("jid") or "").lower()
+        ]
+    if data.get("create_notification"):
+        lines = ["| Name | Type | ID |", "| :--- | :--- | :--- |"]
+        for g in groups[:50]:
+            g_name = str(g.get("name") or "(unnamed)").replace("|", "\\|")
+            g_type = str(g.get("type") or "group")
+            g_jid = str(g.get("jid") or "")
+            lines.append(f"| {g_name} | {g_type} | `{g_jid}` |")
+        if len(groups) > 50:
+            lines.append(f"\n_Showing first 50 of {len(groups)} matching chats._")
+        if not groups:
+            lines.append("| _(none)_ | - | - |")
+        persistent_notification.async_create(
+            coord.hass,
+            message="\n".join(lines),
+            title=f"{coord.entry.title} — Groups & Channels ({len(groups)})",
+            notification_id=f"whatsapp_studio_groups_{coord.entry.entry_id}",
+        )
     return {"ok": True, "count": len(groups), "groups": groups}
 
 
@@ -208,7 +313,7 @@ async def async_register_services(hass: HomeAssistant) -> None:
             Callable[[WhatsAppStudioCoordinator, dict[str, Any]], Awaitable[dict[str, Any]]],
         ],
     ] = {
-        "send_message": (SEND_MESSAGE_SCHEMA, _client_forwarder(lambda c: c.async_send_message)),
+        "send_message": (SEND_MESSAGE_SCHEMA, _call_send_message),
         "send_poll": (SEND_POLL_SCHEMA, _client_forwarder(lambda c: c.async_send_poll)),
         "send_event": (SEND_EVENT_SCHEMA, _client_forwarder(lambda c: c.async_send_event)),
         "send_location": (SEND_LOCATION_SCHEMA, _client_forwarder(lambda c: c.async_send_location)),

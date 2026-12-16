@@ -24,7 +24,7 @@ class WhatsAppStudioEntity(Entity):
             name=coordinator.entry.title,
             manufacturer="WhatsApp Bridge Studio",
             model="Go whatsmeow Gateway",
-            sw_version=str(coordinator.status.get("version", "2.0.0")),
+            sw_version=str(coordinator.status.get("version", "2.1.0")),
             configuration_url=coordinator.client.http_base,
         )
 

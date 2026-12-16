@@ -9,11 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
 const (
-	bridgeVersion          = "2.0.0"
+	bridgeVersion          = "2.1.0"
 	defaultAccountID       = "default"
 	supervisorIngressIP    = "172.30.32.2"
 	maxDownloadBytes       = 50 * 1024 * 1024 // 50 MB outbound media_url
@@ -71,6 +72,102 @@ func defaultConfig() AppConfig {
 		WebhookSecret:        "",
 		TypingSimulation:     false,
 		BroadcastDelayMs:     1500,
+	}
+}
+
+func parseEnvBool(raw string) (bool, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "1", "true", "yes", "on":
+		return true, true
+	case "0", "false", "no", "off":
+		return false, true
+	default:
+		return false, false
+	}
+}
+
+func parseEnvCSV(raw string) []string {
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if t := strings.TrimSpace(p); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func applyEnvOverrides(cfg *AppConfig) {
+	if v := strings.TrimSpace(os.Getenv("WA_API_PORT")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 1024 && n <= 65535 {
+			cfg.APIPort = n
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("WA_BIND_HOST")); v != "" {
+		cfg.BindHost = v
+	}
+	if v := strings.TrimSpace(os.Getenv("WA_STORE_DIR")); v != "" {
+		cfg.StoreDir = v
+	}
+	if v := strings.TrimSpace(os.Getenv("WA_API_KEY")); v != "" {
+		cfg.APIKey = v
+	}
+	if v, ok := parseEnvBool(os.Getenv("WA_REQUIRE_API_KEY")); ok {
+		cfg.RequireAPIKey = v
+	}
+	if v, ok := parseEnvBool(os.Getenv("WA_ALLOW_CORS")); ok {
+		cfg.AllowCORS = v
+	}
+	if v := strings.TrimSpace(os.Getenv("WA_DEFAULT_COUNTRY_CODE")); v != "" {
+		cfg.DefaultCountryCode = nonDigitRe.ReplaceAllString(v, "")
+	}
+	if v := strings.TrimSpace(os.Getenv("WA_LOG_LEVEL")); v != "" {
+		cfg.LogLevel = strings.ToLower(v)
+	}
+	if v, ok := parseEnvBool(os.Getenv("WA_AUTO_RECONNECT")); ok {
+		cfg.AutoReconnect = v
+	}
+	if v := strings.TrimSpace(os.Getenv("WA_INCOMING_MESSAGES_MODE")); v != "" {
+		cfg.IncomingMessagesMode = v
+	}
+	if v := strings.TrimSpace(os.Getenv("WA_INCOMING_LOG_LEVEL")); v != "" {
+		cfg.IncomingLogLevel = v
+	}
+	if v, ok := parseEnvBool(os.Getenv("WA_DETECT_OWN_MESSAGES")); ok {
+		cfg.DetectOwnMessages = v
+	}
+	if raw := strings.TrimSpace(os.Getenv("WA_ALLOWED_GROUPS")); raw != "" {
+		cfg.AllowedGroups = parseEnvCSV(raw)
+	}
+	if raw := strings.TrimSpace(os.Getenv("WA_ALLOWED_NUMBERS")); raw != "" {
+		cfg.AllowedNumbers = parseEnvCSV(raw)
+	}
+	if v := strings.TrimSpace(os.Getenv("WA_MEDIA_DOWNLOAD_PATH")); v != "" {
+		cfg.MediaDownloadPath = v
+	}
+	if v := strings.TrimSpace(os.Getenv("WA_MEDIA_MAX_MB")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			cfg.MediaMaxMB = n
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("WA_MEDIA_RETENTION_DAYS")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			cfg.MediaRetentionDays = n
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("WA_WEBHOOK_URL")); v != "" {
+		cfg.WebhookURL = v
+	}
+	if v := strings.TrimSpace(os.Getenv("WA_WEBHOOK_SECRET")); v != "" {
+		cfg.WebhookSecret = v
+	}
+	if v, ok := parseEnvBool(os.Getenv("WA_TYPING_SIMULATION")); ok {
+		cfg.TypingSimulation = v
+	}
+	if v := strings.TrimSpace(os.Getenv("WA_BROADCAST_DELAY_MS")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			cfg.BroadcastDelayMs = n
+		}
 	}
 }
 

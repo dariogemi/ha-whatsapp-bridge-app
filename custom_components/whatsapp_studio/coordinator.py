@@ -4,16 +4,18 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 import logging
 from typing import Any
 
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import aiohttp_client, issue_registry as ir
 from homeassistant.helpers.event import async_track_time_interval
 
+from .admin_tools import WhatsAppAdminTools
 from .api import BridgeAuthError, BridgeConnectionError, WhatsAppStudioClient
 from .assist_bridge import WhatsAppAssistBridge
 from .const import (
@@ -49,16 +51,52 @@ class WhatsAppStudioCoordinator:
             account_id=entry.data.get(CONF_ACCOUNT_ID, DEFAULT_ACCOUNT_ID),
         )
         self.assist = WhatsAppAssistBridge(hass, self)
+        self.admin = WhatsAppAdminTools(hass, self)
         self.status: dict[str, Any] = {}
         self.groups: list[dict[str, Any]] = []
         self.bridge_online: bool = False
         self.ws_connected: bool = False
+        self.last_message_content: str = ""
+        self.last_message_sender: str = ""
+        self.last_message_chat: str = ""
+        self.last_event_type: str = ""
+        self.last_event_ts: str = ""
         self._listeners: list[Callable[[], None]] = []
         self._stop_event = asyncio.Event()
         self._ws_task: asyncio.Task[None] | None = None
         self._unsub_fallback: Callable[[], None] | None = None
+        self._unsub_ha_started: Callable[[], None] | None = None
         self._qr_notif_id = f"whatsapp_studio_qr_{entry.entry_id}"
         self._reauth_triggered = False
+        self._skip_next_reload = False
+
+    def mark_skip_next_reload(self) -> None:
+        """Prevent the next options update listener from tearing down the WS loop."""
+        self._skip_next_reload = True
+
+    def consume_skip_reload(self) -> bool:
+        """Check and clear the skip-reload flag."""
+        if self._skip_next_reload:
+            self._skip_next_reload = False
+            return True
+        return False
+
+    def record_last_event(
+        self,
+        event_type: str,
+        sender: str = "",
+        chat: str = "",
+        content: str = "",
+    ) -> None:
+        """Record summary metadata of the latest WhatsApp event for sensor attributes."""
+        self.last_event_type = event_type
+        self.last_event_ts = datetime.now(timezone.utc).isoformat()
+        if sender:
+            self.last_message_sender = sender
+        if chat:
+            self.last_message_chat = chat
+        if content:
+            self.last_message_content = content[:255]
 
     @callback
     def async_add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
@@ -96,10 +134,22 @@ class WhatsAppStudioCoordinator:
             self._async_fallback_poll,
             timedelta(seconds=60),
         )
+        if not self.hass.is_running:
+            self._unsub_ha_started = self.hass.bus.async_listen_once(
+                EVENT_HOMEASSISTANT_STARTED,
+                self._handle_ha_started,
+            )
+
+    async def _handle_ha_started(self, _event: Any) -> None:
+        self._unsub_ha_started = None
+        await self.admin.async_notify_ha_started()
 
     async def async_stop(self) -> None:
         """Stop background tasks cleanly."""
         self._stop_event.set()
+        if self._unsub_ha_started:
+            self._unsub_ha_started()
+            self._unsub_ha_started = None
         if self._unsub_fallback:
             self._unsub_fallback()
             self._unsub_fallback = None
@@ -195,6 +245,7 @@ class WhatsAppStudioCoordinator:
     async def _sync_session_state(self, st: dict[str, Any]) -> None:
         connected = bool(st.get("connected"))
         state = str(st.get("state", ""))
+        await self.admin.async_handle_connection_state(connected)
         if connected:
             persistent_notification.async_dismiss(self.hass, self._qr_notif_id)
             ir.async_delete_issue(self.hass, DOMAIN, f"{ISSUE_SESSION_UNLINKED}_{self.entry.entry_id}")
@@ -208,6 +259,11 @@ class WhatsAppStudioCoordinator:
                 translation_key=ISSUE_SESSION_UNLINKED,
                 translation_placeholders={"name": self.entry.title},
             )
+
+    async def _process_incoming_handlers(self, data: dict[str, Any]) -> None:
+        if await self.admin.async_handle_message(data):
+            return
+        await self.assist.async_handle_message(data)
 
     async def _handle_ws_event(self, envelope: dict[str, Any]) -> None:
         ev_type = envelope.get("type")
@@ -239,15 +295,31 @@ class WhatsAppStudioCoordinator:
             self._notify_listeners()
         elif ev_type == "message_received":
             self.status["messages_received"] = int(self.status.get("messages_received", 0)) + 1
+            body = str(data.get("body") or "")
+            if not body and data.get("has_media"):
+                body = f"[{data.get('media_mimetype') or 'media'}]"
+            self.record_last_event(
+                "message_received",
+                sender=str(data.get("sender") or ""),
+                chat=str(data.get("chat_name") or data.get("from") or ""),
+                content=body,
+            )
             payload = {
                 **data,
                 "config_entry_id": self.entry.entry_id,
                 "instance": self.entry.title,
             }
             self.hass.bus.async_fire(EVENT_MESSAGE_RECEIVED, payload)
-            self.hass.async_create_task(self.assist.async_handle_message(data))
+            self.hass.async_create_task(self._process_incoming_handlers(data))
             self._notify_listeners()
         elif ev_type == "poll_vote_received":
+            votes = ", ".join(str(v) for v in (data.get("selected_options") or []))
+            self.record_last_event(
+                "poll_vote_received",
+                sender=str(data.get("voter") or ""),
+                chat=str(data.get("chat_jid") or ""),
+                content=votes or str(data.get("poll_id") or ""),
+            )
             payload = {
                 **data,
                 "config_entry_id": self.entry.entry_id,
@@ -274,6 +346,12 @@ class WhatsAppStudioCoordinator:
                         )
             self._notify_listeners()
         elif ev_type == "reaction_received":
+            self.record_last_event(
+                "reaction_received",
+                sender=str(data.get("sender") or ""),
+                chat=str(data.get("chat_jid") or ""),
+                content=str(data.get("emoji") or ""),
+            )
             payload = {
                 **data,
                 "config_entry_id": self.entry.entry_id,

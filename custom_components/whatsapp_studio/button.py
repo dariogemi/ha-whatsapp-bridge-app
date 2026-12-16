@@ -43,6 +43,11 @@ async def _run_self_test(coordinator: WhatsAppStudioCoordinator) -> None:
     await coordinator.async_refresh_status()
 
 
+async def _run_logout(coordinator: WhatsAppStudioCoordinator) -> None:
+    await coordinator.client.async_logout()
+    await coordinator.async_refresh_status()
+
+
 BUTTONS: tuple[WhatsAppButtonDescription, ...] = (
     WhatsAppButtonDescription(
         key="reconnect",
@@ -64,6 +69,13 @@ BUTTONS: tuple[WhatsAppButtonDescription, ...] = (
         icon="mdi:stethoscope",
         entity_category=EntityCategory.DIAGNOSTIC,
         press_fn=_run_self_test,
+    ),
+    WhatsAppButtonDescription(
+        key="logout",
+        translation_key="logout",
+        icon="mdi:logout",
+        entity_category=EntityCategory.CONFIG,
+        press_fn=_run_logout,
     ),
 )
 

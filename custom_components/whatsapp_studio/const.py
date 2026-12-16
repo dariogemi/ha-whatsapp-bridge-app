@@ -19,6 +19,10 @@ CONF_ASSIST_STT_ENTITY = "assist_stt_entity"
 CONF_ASSIST_TTS_ENTITY = "assist_tts_entity"
 CONF_ASSIST_REPLY_VOICE = "assist_reply_voice"
 
+CONF_ADMIN_NUMBERS = "admin_numbers"
+CONF_ADMIN_ALERTS_ENABLED = "admin_alerts_enabled"
+CONF_ADMIN_COMMANDS_ENABLED = "admin_commands_enabled"
+
 ASSIST_REPLY_NEVER = "never"
 ASSIST_REPLY_ON_VOICE = "on_voice"
 ASSIST_REPLY_ALWAYS = "always"
@@ -36,4 +40,4 @@ ISSUE_AUTH_FAILED = "auth_failed"
 ISSUE_SESSION_UNLINKED = "session_unlinked"
 ISSUE_BRIDGE_UNREACHABLE = "bridge_unreachable"
 
-PLATFORMS: list[str] = ["binary_sensor", "sensor", "button", "notify"]
+PLATFORMS: list[str] = ["binary_sensor", "sensor", "button", "switch", "notify"]

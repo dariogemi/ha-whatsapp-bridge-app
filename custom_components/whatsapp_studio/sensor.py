@@ -26,6 +26,7 @@ class WhatsAppSensorDescription(SensorEntityDescription):
     """Describes a WhatsApp Bridge sensor."""
 
     value_fn: Callable[[WhatsAppStudioCoordinator], Any]
+    attrs_fn: Callable[[WhatsAppStudioCoordinator], dict[str, Any]] | None = None
 
 
 SENSORS: tuple[WhatsAppSensorDescription, ...] = (
@@ -34,6 +35,15 @@ SENSORS: tuple[WhatsAppSensorDescription, ...] = (
         translation_key="connection_state",
         icon="mdi:whatsapp",
         value_fn=lambda c: c.status.get("state", "unknown") if c.bridge_online else "unreachable",
+        attrs_fn=lambda c: {
+            "account_id": c.client.account_id,
+            "ws_connected": c.ws_connected,
+            "last_event_type": c.last_event_type or None,
+            "last_event_ts": c.last_event_ts or None,
+            "last_message_sender": c.last_message_sender or None,
+            "last_message_chat": c.last_message_chat or None,
+            "last_message_content": c.last_message_content or None,
+        },
     ),
     WhatsAppSensorDescription(
         key="jid",
@@ -93,3 +103,9 @@ class WhatsAppStudioSensor(WhatsAppStudioEntity, SensorEntity):
     @property
     def native_value(self) -> Any:
         return self.entity_description.value_fn(self.coordinator)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        if self.entity_description.attrs_fn is None:
+            return None
+        return self.entity_description.attrs_fn(self.coordinator)

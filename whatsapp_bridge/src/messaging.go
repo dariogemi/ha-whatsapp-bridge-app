@@ -35,6 +35,7 @@ type SendOptions struct {
 	GifPlayback   bool
 	ViewOnce      bool
 	Typing        *bool
+	Expiration    uint32
 }
 
 type sendMessageRequest struct {
@@ -52,6 +53,7 @@ type sendMessageRequest struct {
 	GifPlayback   bool     `json:"gif_playback"`
 	ViewOnce      bool     `json:"view_once"`
 	Typing        *bool    `json:"typing"`
+	Expiration    uint32   `json:"expiration"`
 	AccountID     string   `json:"account_id"`
 }
 
@@ -164,7 +166,7 @@ func (m *BridgeManager) loadOutboundMedia(mediaURL, mediaPath, filename string) 
 	return nil, "", cleanFilename, nil
 }
 
-func buildContextInfo(mentions []string, replyToID, replyToSender, defaultCC string, text *string) *waE2E.ContextInfo {
+func buildContextInfo(mentions []string, replyToID, replyToSender, defaultCC string, text *string, expiration uint32) *waE2E.ContextInfo {
 	var mentionedJIDs []string
 	for _, raw := range mentions {
 		trimmed := strings.TrimSpace(raw)
@@ -196,7 +198,7 @@ func buildContextInfo(mentions []string, replyToID, replyToSender, defaultCC str
 	}
 
 	replyID := strings.TrimSpace(replyToID)
-	if len(mentionedJIDs) == 0 && replyID == "" {
+	if len(mentionedJIDs) == 0 && replyID == "" && expiration == 0 {
 		return nil
 	}
 
@@ -212,6 +214,9 @@ func buildContextInfo(mentions []string, replyToID, replyToSender, defaultCC str
 			}
 			ci.Participant = proto.String(sender)
 		}
+	}
+	if expiration > 0 {
+		ci.Expiration = proto.Uint32(expiration)
 	}
 	return ci
 }
@@ -233,7 +238,7 @@ func (m *BridgeManager) sendMediaBytes(ctx context.Context, recipientJID types.J
 	}
 
 	textCopy := message
-	ctxInfo := buildContextInfo(opts.Mentions, opts.ReplyToID, opts.ReplyToSender, cc, &textCopy)
+	ctxInfo := buildContextInfo(opts.Mentions, opts.ReplyToID, opts.ReplyToSender, cc, &textCopy, opts.Expiration)
 
 	msg := &waE2E.Message{}
 	isAudio := false
@@ -417,6 +422,7 @@ func (m *BridgeManager) executeRichSend(ctx context.Context, req sendMessageRequ
 		GifPlayback:   req.GifPlayback,
 		ViewOnce:      req.ViewOnce,
 		Typing:        req.Typing,
+		Expiration:    req.Expiration,
 	})
 	return res, nil
 }
@@ -462,6 +468,7 @@ func (m *BridgeManager) handleHASend(w http.ResponseWriter, r *http.Request) {
 		GifPlayback:   req.GifPlayback,
 		ViewOnce:      req.ViewOnce,
 		Typing:        req.Typing,
+		Expiration:    req.Expiration,
 	})
 	if !res.OK {
 		writeJSON(w, http.StatusBadGateway, map[string]interface{}{"ok": false, "details": res.Details})
@@ -515,6 +522,7 @@ func (m *BridgeManager) handleSend(w http.ResponseWriter, r *http.Request) {
 		GifPlayback:   req.GifPlayback,
 		ViewOnce:      req.ViewOnce,
 		Typing:        req.Typing,
+		Expiration:    req.Expiration,
 	})
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success":    res.OK,
@@ -1105,4 +1113,80 @@ func (m *BridgeManager) handleMarkRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "chat_jid": jid.String(), "marked": len(ids)})
+}
+
+func (m *BridgeManager) handlePresence(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !m.checkAPIKey(r, false) {
+		writeJSON(w, http.StatusUnauthorized, map[string]interface{}{"ok": false, "details": "Invalid or missing API Key"})
+		return
+	}
+	var req struct {
+		Recipient string `json:"recipient"`
+		Number    string `json:"number"`
+		Group     string `json:"group"`
+		GroupID   string `json:"group_id"`
+		State     string `json:"state"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "Invalid JSON"})
+		return
+	}
+	state := strings.ToLower(strings.TrimSpace(req.State))
+	switch state {
+	case "composing", "recording", "paused", "available", "unavailable":
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "invalid presence state (expected composing, recording, paused, available, or unavailable)"})
+		return
+	}
+
+	m.mu.RLock()
+	cli := m.client
+	m.mu.RUnlock()
+	if cli == nil || !cli.IsConnected() || !cli.IsLoggedIn() {
+		writeJSON(w, http.StatusBadGateway, map[string]interface{}{"ok": false, "details": "Not connected to WhatsApp"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+
+	if state == "available" || state == "unavailable" {
+		p := types.PresenceAvailable
+		if state == "unavailable" {
+			p = types.PresenceUnavailable
+		}
+		if err := cli.SendPresence(ctx, p); err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]interface{}{"ok": false, "details": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "state": state})
+		return
+	}
+
+	jid, _, err := m.ResolveTarget(ctx, req.Recipient, req.Number, req.Group, req.GroupID)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": err.Error()})
+		return
+	}
+	if jid.Server == types.NewsletterServer {
+		writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "chat_jid": jid.String(), "state": state, "ignored": true})
+		return
+	}
+
+	chatPres := types.ChatPresenceComposing
+	mediaType := types.ChatPresenceMediaText
+	if state == "recording" {
+		mediaType = types.ChatPresenceMediaAudio
+	} else if state == "paused" {
+		chatPres = types.ChatPresencePaused
+	}
+	if err := cli.SendChatPresence(ctx, jid, chatPres, mediaType); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]interface{}{"ok": false, "details": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "chat_jid": jid.String(), "state": state})
 }

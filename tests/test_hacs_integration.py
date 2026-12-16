@@ -89,17 +89,23 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertTrue(data["config_flow"])
         self.assertEqual(data["requirements"], [])
         self.assertEqual(data["iot_class"], "local_push")
-        self.assertEqual(data["version"], "2.0.0")
+        self.assertEqual(data["version"], "2.1.0")
 
     def test_translations_and_services_yaml(self) -> None:
         strings = json.loads((COMP_DIR / "strings.json").read_text(encoding="utf-8"))
         en = json.loads((COMP_DIR / "translations" / "en.json").read_text(encoding="utf-8"))
         es = json.loads((COMP_DIR / "translations" / "es.json").read_text(encoding="utf-8"))
-        for doc in (strings, en, es):
+        de = json.loads((COMP_DIR / "translations" / "de.json").read_text(encoding="utf-8"))
+        for doc in (strings, en, es, de):
             for section in ("config", "options", "entity", "device_automation", "issues"):
                 self.assertIn(section, doc)
             self.assertIn("account_id", doc["config"]["step"]["user"]["data"])
             self.assertIn("assist_settings", doc["options"]["step"])
+            self.assertIn("admin_settings", doc["options"]["step"])
+            self.assertIn("admin_requires_numbers", doc["options"]["error"])
+            self.assertIn("logout", doc["entity"]["button"])
+            self.assertIn("assist_enabled", doc["entity"]["switch"])
+            self.assertIn("admin_alerts_enabled", doc["entity"]["switch"])
 
         services = yaml.safe_load((COMP_DIR / "services.yaml").read_text(encoding="utf-8"))
         expected = {
@@ -118,6 +124,10 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
             "pair_phone",
         }
         self.assertEqual(set(services.keys()), expected)
+        self.assertIn("expiration", services["send_message"]["fields"])
+        self.assertIn("expiration", services["send_broadcast"]["fields"])
+        self.assertIn("name_filter", services["get_groups"]["fields"])
+        self.assertIn("create_notification", services["get_groups"]["fields"])
 
     def test_blueprints_yaml_valid(self) -> None:
         expected_files = [
@@ -137,8 +147,64 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
 class TestClientAPIAndAssistBridge(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.api = _load_module("wa_studio_api", COMP_DIR / "api.py")
-        cls.assist = _load_module("wa_studio_assist", COMP_DIR / "assist_bridge.py")
+        pkg = types.ModuleType("whatsapp_studio")
+        pkg.__path__ = [str(COMP_DIR)]
+        sys.modules["whatsapp_studio"] = pkg
+
+        cls.const = _load_module("whatsapp_studio.const", COMP_DIR / "const.py")
+        cls.api = _load_module("whatsapp_studio.api", COMP_DIR / "api.py")
+        cls.assist = _load_module("whatsapp_studio.assist_bridge", COMP_DIR / "assist_bridge.py")
+        cls.admin_tools = _load_module("whatsapp_studio.admin_tools", COMP_DIR / "admin_tools.py")
+
+        # Minimal stubs so services.py can be imported & tested without Home Assistant installed
+        if "voluptuous" not in sys.modules:
+            fake_vol = types.ModuleType("voluptuous")
+            fake_vol.Schema = lambda s: s
+            fake_vol.Optional = lambda k, default=None: k
+            fake_vol.Required = lambda k: k
+            fake_vol.Any = lambda *a: a
+            fake_vol.All = lambda *a: a
+            fake_vol.Coerce = lambda t: t
+            fake_vol.Range = lambda **kw: kw
+            fake_vol.In = lambda v: v
+            sys.modules["voluptuous"] = fake_vol
+
+        if "homeassistant" not in sys.modules:
+            ha_pkg = types.ModuleType("homeassistant")
+            ha_comp = types.ModuleType("homeassistant.components")
+            ha_pn = types.ModuleType("homeassistant.components.persistent_notification")
+            ha_pn.async_create = lambda *a, **kw: None
+            ha_core = types.ModuleType("homeassistant.core")
+            ha_core.HomeAssistant = object
+            ha_core.ServiceCall = object
+            ha_core.ServiceResponse = object
+            ha_core.SupportsResponse = types.SimpleNamespace(OPTIONAL="optional")
+            ha_exc = types.ModuleType("homeassistant.exceptions")
+            ha_exc.HomeAssistantError = Exception
+            ha_exc.ServiceValidationError = Exception
+            ha_helpers = types.ModuleType("homeassistant.helpers")
+            ha_cv = types.ModuleType("homeassistant.helpers.config_validation")
+            ha_cv.string = str
+            ha_cv.boolean = bool
+            ha_cv.ensure_list = list
+            ha_pkg.__path__ = []
+            ha_comp.__path__ = []
+            ha_helpers.__path__ = []
+            sys.modules["homeassistant"] = ha_pkg
+            sys.modules["homeassistant.components"] = ha_comp
+            sys.modules["homeassistant.components.persistent_notification"] = ha_pn
+            sys.modules["homeassistant.core"] = ha_core
+            sys.modules["homeassistant.exceptions"] = ha_exc
+            sys.modules["homeassistant.helpers"] = ha_helpers
+            sys.modules["homeassistant.helpers.config_validation"] = ha_cv
+
+        # Provide minimal coordinator stub before importing services.py
+        if "whatsapp_studio.coordinator" not in sys.modules:
+            fake_coord = types.ModuleType("whatsapp_studio.coordinator")
+            fake_coord.WhatsAppStudioCoordinator = object
+            sys.modules["whatsapp_studio.coordinator"] = fake_coord
+
+        cls.services = _load_module("whatsapp_studio.services", COMP_DIR / "services.py")
 
     def test_normalize_urls_and_account_headers(self) -> None:
         self.assertEqual(
@@ -198,6 +264,15 @@ class TestClientAPIAndAssistBridge(unittest.TestCase):
         asyncio.run(client_ok.async_send_message({"recipient": "15550199999", "media_path": "/media/a.jpg"}))
         self.assertTrue(sess_ok.calls[-1][1].endswith("/api/send"))
 
+        asyncio.run(client_ok.async_logout())
+        self.assertTrue(sess_ok.calls[-1][1].endswith("/api/logout"))
+
+        asyncio.run(client_ok.async_get_logs())
+        self.assertTrue(sess_ok.calls[-1][1].endswith("/api/logs"))
+
+        asyncio.run(client_ok.async_send_presence({"recipient": "15550199999", "state": "recording"}))
+        self.assertTrue(sess_ok.calls[-1][1].endswith("/api/presence"))
+
     def test_assist_whitelist_and_prompt_extraction(self) -> None:
         allowed = self.assist.parse_allowed_numbers("+1 555-019-9999, 59899000111@s.whatsapp.net")
         self.assertEqual(allowed, ["15550199999", "59899000111"])
@@ -211,6 +286,93 @@ class TestClientAPIAndAssistBridge(unittest.TestCase):
         # In DMs, works with or without prefix
         self.assertEqual(self.assist.extract_assist_prompt("turn on kitchen light", "!ha", is_group=False), "turn on kitchen light")
         self.assertEqual(self.assist.extract_assist_prompt("!ha status?", "!ha", is_group=False), "status?")
+
+    def test_parse_recipient_targets(self) -> None:
+        self.assertEqual(self.services.parse_recipient_targets("15550199999"), ["15550199999"])
+        self.assertEqual(
+            self.services.parse_recipient_targets("15550199999, 15550198888, 15550199999"),
+            ["15550199999", "15550198888"],
+        )
+        self.assertEqual(
+            self.services.parse_recipient_targets([" 15550199999 ", "", "1203630001@g.us"]),
+            ["15550199999", "1203630001@g.us"],
+        )
+        self.assertEqual(self.services.parse_recipient_targets(None), [])
+
+    def test_admin_tools_commands_and_duration(self) -> None:
+        self.assertEqual(self.admin_tools.format_duration(45), "45s")
+        self.assertEqual(self.admin_tools.format_duration(192), "3m 12s")
+        self.assertEqual(self.admin_tools.format_duration(3665), "1h 01m 05s")
+
+        self.assertEqual(self.admin_tools.parse_admin_command(" !WA-Status "), "!wa-status")
+        self.assertIsNone(self.admin_tools.parse_admin_command("hello world"))
+
+        sent_replies = []
+
+        class _FakeClient:
+            account_id = "default"
+
+            async def async_send_message(self, payload):
+                sent_replies.append(payload)
+                return {"ok": True}
+
+        class _FakeEntry:
+            title = "Studio Test"
+            data = {}
+            options = {
+                "admin_numbers": "15550199999",
+                "admin_commands_enabled": True,
+                "admin_alerts_enabled": True,
+                "assist_enabled": False,
+            }
+
+        class _FakeCoord:
+            entry = _FakeEntry()
+            client = _FakeClient()
+            ws_connected = True
+            status = {
+                "version": "2.1.0",
+                "state": "connected",
+                "connected": True,
+                "uptime_sec": 120,
+                "messages_sent": 4,
+                "messages_received": 9,
+                "messages_failed": 0,
+            }
+
+        tools = self.admin_tools.WhatsAppAdminTools(None, _FakeCoord())
+
+        # Unauthorized sender must be rejected
+        self.assertFalse(
+            asyncio.run(
+                tools.async_handle_message(
+                    {"sender": "15550190000", "from": "15550190000@s.whatsapp.net", "body": "!wa-status"}
+                )
+            )
+        )
+        # Own message must be ignored
+        self.assertFalse(
+            asyncio.run(
+                tools.async_handle_message(
+                    {"sender": "15550199999", "from_me": True, "body": "!wa-status"}
+                )
+            )
+        )
+        # Authorized admin executes !wa-status
+        handled = asyncio.run(
+            tools.async_handle_message(
+                {
+                    "sender": "15550199999",
+                    "from": "15550199999@s.whatsapp.net",
+                    "message_id": "MSG_ADMIN_1",
+                    "body": "!wa-status",
+                }
+            )
+        )
+        self.assertTrue(handled)
+        self.assertEqual(len(sent_replies), 1)
+        self.assertIn("v2.1.0", sent_replies[0]["message"])
+        self.assertEqual(sent_replies[0]["reply_to"], "MSG_ADMIN_1")
 
 
 if __name__ == "__main__":
