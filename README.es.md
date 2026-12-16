@@ -1,9 +1,9 @@
 <div align="center">
-  <img src="whatsapp_bridge/logo.png" alt="WhatsApp Bridge Studio" width="420" />
+  <img src="docs/hero-banner.png" alt="WhatsApp Bridge Studio" width="100%" />
   <h1>WhatsApp Bridge Studio</h1>
   <p>
-    <strong>Puente bidireccional ultraligero de WhatsApp en Go (<code>whatsmeow</code>, ~30 MB de RAM)</strong><br />
-    Diseñado para <strong>Home Assistant Apps / Add-ons</strong> (Raspberry Pi ARM64 / ARMv7 y x86_64) y <strong>Windows System Tray</strong>
+    <strong>Puente bidireccional privado y ultraligero de WhatsApp para Home Assistant (~30 MB RAM)</strong><br />
+    Compilado nativamente en Go (<code>whatsmeow</code>) para <strong>Home Assistant Apps / Add-ons</strong> (Raspberry Pi <code>aarch64</code> / <code>armv7</code> y <code>amd64</code>) y <strong>Windows System Tray</strong>
   </p>
   <p>
     <a href="https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fdariogemi%2Fha-whatsapp-bridge-app">
@@ -11,36 +11,47 @@
     </a>
   </p>
   <p>
-    <img src="https://img.shields.io/badge/Version-1.1.0-gold.svg" alt="Versión 1.1.0" />
-    <img src="https://img.shields.io/badge/License-MIT-gold.svg" alt="MIT License" />
+    <img src="https://img.shields.io/badge/Version-1.1.1-gold.svg" alt="Versión 1.1.1" />
+    <img src="https://img.shields.io/badge/RAM-~30%20MB-34d399.svg" alt="~30 MB RAM" />
     <img src="https://img.shields.io/badge/Arch-aarch64%20%7C%20amd64%20%7C%20armv7-blue.svg" alt="Arquitecturas" />
     <img src="https://img.shields.io/badge/Go-whatsmeow-00ADD8.svg" alt="Go whatsmeow" />
     <img src="https://img.shields.io/badge/Home%20Assistant-Ingress%20Ready-41BDF5.svg" alt="Home Assistant Ingress" />
+    <img src="https://img.shields.io/badge/License-MIT-gold.svg" alt="MIT License" />
   </p>
   <p>
-    <a href="README.md">English</a> · <strong>Español</strong>
+    <a href="README.md">English</a> · <strong>Español</strong> · <a href="whatsapp_bridge/CHANGELOG.md">Changelog</a>
   </p>
 </div>
 
 ---
 
-## ¿Por qué WhatsApp Bridge Studio?
+## ¿Qué podés automatizar?
 
-La mayoría de los puentes de WhatsApp autoalojados ejecutan **WhatsApp Web dentro de Chromium / Puppeteer**, consumiendo entre 500 MB y 1,5 GB de RAM y exigiendo demasiado a una Raspberry Pi.
+Convertí WhatsApp en un canal de doble vía privado y sin costos por mensaje para tu hogar inteligente:
 
-**WhatsApp Bridge Studio** compila en un único binario nativo en **Go** usando [`whatsmeow`](https://github.com/tulir/whatsmeow):
-
-- **~30 MB de RAM reales** — sin Chromium ni Node.js; corre fluido en Raspberry Pi 3/4/5 (`aarch64`, `armv7`) y mini PCs (`amd64`).
-- **Vinculación Dual (QR + Código de 8 Dígitos)** — escaneá el QR o vinculá desde el mismo teléfono con código numérico (`POST /api/pair-phone`) dentro de HA Ingress.
-- **Mensajería Rica, Grupos y Canales** — envío por número, nombre de grupo o `group_id` (`@g.us` / `@newsletter`), menciones, respuestas citadas, encuestas interactivas (`action_ids`), eventos de calendario, ubicación GPS, vCards, reacciones, editar/revocar y difusiones en cola con *jitter* anti-ban.
-- **Bidireccionalidad por WebSocket (`/api/ws`) y Webhook** — eventos en tiempo real (`message_received`, `poll_vote_received`, `reaction_received`), resolución LID → teléfono, filtros de entrada y descarga segura a `/media/whatsapp`.
-- **Seguridad Reforzada** — validación de `api_key` en todos los endpoints `/api/*`, Ingress autenticado únicamente desde el proxy del Supervisor (`172.30.32.2`), allowlist en `media_path` y bloqueo explícito de `/config/www`.
+- **Alertas con Foto y Video de Cámaras** — Enviá capturas instantáneas de timbre o detección de personas directo desde tus automatizaciones.
+- **Encuestas Interactivas de Seguridad** — Preguntá *"Movimiento en la entrada — ¿qué hacemos?"* (`POST /api/poll`) y dispará acciones en HA según lo que vote la familia (`action_ids`).
+- **Grupos Familiares, Canales y `@Menciones`** — Copiá el ID de cualquier grupo o canal en 1 clic desde el explorador integrado, mencioná personas o actualizá el nombre y foto del grupo.
+- **Eventos de Calendario, GPS y PDFs** — Enviá recordatorios agendables en WhatsApp, ubicaciones, vCards, informes PDF, fotos *ver una vez* (`view_once`) y notas de voz Ogg Opus.
+- **Automatizaciones en Tiempo Real** — Escuchá mensajes entrantes, votos de encuestas y reacciones por WebSocket (`/api/ws`) o webhook firmado con HMAC, con resolución LID → teléfono y listas blancas.
 
 ---
 
-## Vista del Panel Web / Ingress
+## ¿Por qué Go (~30 MB RAM) en vez de Chromium?
 
-![WhatsApp Bridge Studio Panel Web](docs/screenshot-dashboard.png)
+La mayoría de los puentes autoalojados ejecutan **WhatsApp Web dentro de Chromium / Puppeteer**, consumiendo entre 500 MB y 1,5 GB de RAM en una Raspberry Pi. **WhatsApp Bridge Studio** corre en un único binario nativo en Go (~30 MB de RAM):
+
+| Característica | WhatsApp Bridge Studio | Puentes con Chromium / Puppeteer |
+| :--- | :---: | :---: |
+| **Consumo de Memoria** | **~30 MB RAM** | 500 MB – 1,5 GB RAM |
+| **Raspberry Pi 3/4/5 (`aarch64`/`armv7`)** | Arranque instantáneo, CPU mínima | Uso intenso de swap / cierres |
+| **Vinculación del Teléfono** | **Código QR + Código de 8 Dígitos** | Solo código QR |
+| **Panel Studio por Ingress** | Panel completo de 5 pestañas | Logs básicos o sin UI |
+| **Encuestas, Eventos, Reacciones, Editar** | Incluido de fábrica | Requiere scripts externos |
+
+<div align="center">
+  <img src="docs/architecture-flow.png" alt="Arquitectura WhatsApp Bridge Studio" width="100%" />
+</div>
 
 ---
 
@@ -52,37 +63,38 @@ La mayoría de los puentes de WhatsApp autoalojados ejecutan **WhatsApp Web dent
 
 ### Opción 2 — Repositorio manual
 
-1. En Home Assistant ve a **Ajustes → Apps → App Store**.
+1. En Home Assistant ve a **Ajustes → Apps → App Store** (o **Complementos → Tienda**).
 2. Pulsa **⋮** (arriba a la derecha) → **Repositorios** y pegá:
    ```text
    https://github.com/dariogemi/ha-whatsapp-bridge-app
    ```
-3. Pulsa **Añadir**, busca actualizaciones, instalá **WhatsApp Bridge Studio**, ajustá tus parámetros e iniciá la App.
-4. Abre la interfaz web por Ingress y vinculá con QR o con el código de 8 dígitos.
+3. Pulsa **Añadir**, buscá actualizaciones, instalá **WhatsApp Bridge Studio**, ajustá las opciones e **Iniciá**.
 
 ---
 
-## Opciones de Configuración
+## Recorrido rápido por el Panel Studio (Ingress)
 
-| Opción | Por defecto | Descripción |
-| :--- | :--- | :--- |
-| `api_port` | `8765` | Puerto HTTP/WebSocket de la API y panel Studio (`8765/tcp`). |
-| `api_key` | `""` | Clave secreta recomendada (≥ 16 caracteres) exigida en `X-API-Key` o `Authorization: Bearer` en `/api/*`. |
-| `require_api_key` | `false` | Si está activo, exige que `api_key` tenga al menos 16 caracteres para iniciar. |
-| `allow_cors` | `true` | Habilita CORS + `Access-Control-Allow-Private-Network: true` para portales locales. |
-| `default_country_code` | `"598"` | Prefijo telefónico por defecto si el destinatario no incluye código de país. |
-| `incoming_messages_mode` | `"all"` | Controla recepción: `all`, `disabled`, `groups_only`, `numbers_only`. |
-| `incoming_log_level` | `"COMPACT"` | Nivel de detalle en logs de entrada: `FULL`, `COMPACT` o `NONE`. |
-| `detect_own_messages` | `false` | Reenvía mensajes enviados por tu cuenta dentro de grupos. |
-| `allowed_groups` / `allowed_numbers` | `[]` | Listas blancas opcionales para filtrar eventos entrantes. |
-| `media_download_path` | `""` | Carpeta para guardar adjuntos recibidos (ej. `/media/whatsapp`; rechaza `/config/www`). |
-| `media_max_mb` / `media_retention_days` | `25` / `14` | Límite por adjunto (MB) y limpieza automática por antigüedad (días). |
-| `webhook_url` / `webhook_secret` | `""` | Webhook HTTP opcional con firma HMAC `X-WA-Signature: sha256=...`. |
-| `typing_simulation` / `broadcast_delay_ms` | `false` / `1500` | Simulación breve de "escribiendo..." y espera base (±40% jitter) en difusiones. |
+1. **Vinculá sin necesitar otra cámara:** Abrí la interfaz web desde la barra lateral y escaneá el QR o generá un **código numérico de 8 dígitos** directo desde el celular.
+
+<div align="center">
+  <img src="docs/screenshot-dashboard.png" alt="Panel de Sesión y Vinculación Dual" width="100%" />
+</div>
+
+2. **Probá envíos avanzados sin tocar YAML:** Enviá mensajes, URLs/PDFs, encuestas interactivas con `action_ids` de HA, eventos de calendario, ubicación GPS o reacciones desde **Consola de Pruebas**.
+
+<div align="center">
+  <img src="docs/screenshot-console.png" alt="Consola de Pruebas Multi-Tipo" width="100%" />
+</div>
+
+3. **Seguí todo en vivo:** Visualizá mensajes recibidos, votos descifrados y logs del servidor en tiempo real en **Eventos & Logs**.
+
+<div align="center">
+  <img src="docs/screenshot-events.png" alt="Eventos en Tiempo Real y Logs" width="100%" />
+</div>
 
 ---
 
-## Uso desde Home Assistant (`rest_command` y Automatizaciones)
+## Recetas listas para Home Assistant
 
 ```yaml
 rest_command:
@@ -96,18 +108,133 @@ rest_command:
     payload: >
       {{ {
         "recipient": recipient | default(""),
+        "group": group | default(""),
+        "group_id": group_id | default(""),
         "message": message | default(""),
         "media_url": media_url | default(""),
-        "filename": filename | default("")
+        "filename": filename | default(""),
+        "mentions": mentions | default([])
       } | tojson }}
     timeout: 60
+
+  whatsapp_poll:
+    url: "http://local-whatsapp-bridge:8765/api/poll"
+    method: POST
+    headers:
+      Content-Type: "application/json"
+    payload: >
+      {{ {
+        "recipient": recipient | default(""),
+        "group_id": group_id | default(""),
+        "question": question,
+        "options": options,
+        "action_ids": action_ids | default([])
+      } | tojson }}
+    timeout: 30
 ```
 
-> **Nota:** Revisá el **Nombre de host / Hostname** en la pestaña **Información** del add-on si Supervisor asigna un prefijo al slug (ej. `http://<slug>-whatsapp-bridge:8765/api/ha-send`) o usá la IP local de tu Home Assistant.
+> **Nota:** Revisá el **Nombre de host / Hostname** en la pestaña **Información** del add-on si Supervisor asigna un prefijo al slug (ej. `http://<slug>-whatsapp-bridge:8765/api/ha-send`) o usá `http://homeassistant.local:8765/api/ha-send`.
+
+<details>
+<summary><strong>4 Automatizaciones listas para copiar (Alerta Cámara, Encuesta Alarma, Grupo con @Mención, Evento Calendario)</strong></summary>
+
+### 1. Captura de cámara ante movimiento
+```yaml
+alias: "Alerta: Persona en la entrada por WhatsApp"
+trigger:
+  - platform: state
+    entity_id: binary_sensor.front_door_person
+    to: "on"
+action:
+  - service: camera.snapshot
+    target:
+      entity_id: camera.front_door
+    data:
+      filename: "/config/www/snapshots/front_door.jpg"
+  - service: rest_command.whatsapp_send
+    data:
+      recipient: "15550199999"
+      message: "Se detectó una persona en la entrada."
+      media_url: "http://homeassistant.local:8123/local/snapshots/front_door.jpg"
+      filename: "front_door.jpg"
+```
+
+### 2. Encuesta interactiva de alarma nocturna
+```yaml
+alias: "Seguridad: Encuesta de alarma nocturna"
+trigger:
+  - platform: time
+    at: "23:00:00"
+condition:
+  - condition: state
+    entity_id: alarm_control_panel.home
+    state: "disarmed"
+action:
+  - service: rest_command.whatsapp_poll
+    data:
+      recipient: "15550199999"
+      question: "La alarma sigue desactivada. ¿Activamos modo noche?"
+      options:
+        - "Activar modo noche"
+        - "Recordar en 30 min"
+        - "Dejar desactivada"
+      action_ids:
+        - "ALARM_NIGHT"
+        - "SNOOZE_30"
+        - "IGNORE"
+```
+
+### 3. Aviso al grupo familiar con `@mención`
+```yaml
+alias: "Familia: Portón abierto hace 15 min"
+trigger:
+  - platform: state
+    entity_id: cover.garage_door
+    to: "open"
+    for: "00:15:00"
+action:
+  - service: rest_command.whatsapp_send
+    data:
+      group: "Family Group"
+      message: "¡El portón del garaje lleva 15 minutos abierto!"
+      mentions:
+        - "15550199999"
+```
+
+### 4. Recordatorio como evento de calendario
+```yaml
+rest_command:
+  whatsapp_event:
+    url: "http://local-whatsapp-bridge:8765/api/event"
+    method: POST
+    headers:
+      Content-Type: "application/json"
+    payload: >
+      {{ {
+        "recipient": recipient | default(""),
+        "name": name,
+        "start_time": start_time,
+        "location": location | default(""),
+        "description": description | default("")
+      } | tojson }}
+```
+
+</details>
 
 ---
 
-## Endpoints HTTP y WebSocket
+## Seguridad y Privacidad (Resumen)
+
+| Bloque | Opciones clave | Detalles |
+| :--- | :--- | :--- |
+| **Seguridad** | `api_key`, `require_api_key` (`false`) | Validación en tiempo constante en todos los `/api/*`. Ingress (`172.30.32.2`) autorizado automáticamente. Generá claves fuertes con `openssl rand -hex 32`. |
+| **Filtros y Medios** | `incoming_messages_mode`, `allowed_groups`, `allowed_numbers`, `detect_own_messages`, `incoming_log_level`, `media_download_path`, `media_max_mb` (`25`), `media_retention_days` (`14`) | Guardá medios entrantes en `/media/whatsapp` (se rechaza `/config/www` para no exponer archivos privados en `/local/`). |
+| **Webhooks y Anti-Ban** | `webhook_url`, `webhook_secret`, `typing_simulation`, `broadcast_delay_ms` (`1500`) | Firma HMAC `X-WA-Signature: sha256=...`, simulación opcional de *"escribiendo..."* y cola con *jitter* ±40% en difusiones. |
+
+---
+
+<details>
+<summary><strong>Referencia Técnica Completa — Endpoints HTTP y WebSocket (v1.1.1)</strong></summary>
 
 | Método | Ruta | Función |
 | :--- | :--- | :--- |
@@ -115,11 +242,13 @@ rest_command:
 | `GET` | `/api/ws` | WebSocket autenticado en vivo (`status`, `qr`, `pairing_code`, `message_received`, `poll_vote_received`, `reaction_received`, `broadcast_done`) + RPC. |
 | `GET` / `POST` | `/api/qr.png` / `/api/pair-phone` | Imagen QR PNG o código de vinculación de 8 dígitos (`{"phone": "..."}`). |
 | `GET` / `POST` | `/api/groups`, `/api/group/subject`, `/api/group/picture` | Lista grupos/canales con IDs y rol admin; actualiza asunto o foto. |
-| `POST` | `/api/ha-send` / `/api/send` | Envío rico (`recipient`, `number`, `group`, `group_id`, `mentions`, `reply_to`, `gif_playback`, `view_once`, `typing`). |
-| `POST` | `/api/poll` / `/api/event` / `/api/location` / `/api/contact` | Encuestas (con `action_ids`), eventos de calendario, GPS y tarjetas de contacto. |
+| `POST` | `/api/ha-send` / `/api/send` | Envío rico (`recipient`, `number`, `group`, `group_id`, `mentions`, `reply_to`, `gif_playback`, `view_once`, `typing`). Devuelve `message_id` y `chat_jid`. |
+| `POST` | `/api/poll` / `/api/event` / `/api/location` / `/api/contact` | Encuestas (con `action_ids`), eventos de calendario, GPS y tarjetas vCard. |
 | `POST` | `/api/react` / `/api/edit` / `/api/revoke` / `/api/mark-read` | Reacciones, edición, borrado para todos y confirmación de lectura usando `message_id`. |
 | `POST` / `GET` | `/api/broadcast`, `/api/jobs` | Difusión en cola con jitter anti-ban (`202 Accepted` + seguimiento por `job_id`). |
 | `GET` / `POST` | `/api/events`, `/api/logs`, `/api/config`, `/api/reconnect`, `/api/logout` | Historial de eventos, logs, configuración y control de sesión. |
+
+</details>
 
 ---
 
