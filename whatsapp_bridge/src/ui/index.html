@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WhatsApp Bridge Studio · Panel de Control v2.2.2</title>
+  <title>WhatsApp Bridge Studio · Panel de Control v2.3.0</title>
   <style>
     :root {
       --bg: #070a13;
@@ -387,6 +387,44 @@
       color: #e9edef;
     }
     .wa-search-wrap input:focus { border-color: #00a884; }
+    .wa-filter-row {
+      display: flex;
+      gap: 6px;
+      margin-top: 8px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding-bottom: 2px;
+    }
+    .wa-filter-row::-webkit-scrollbar { display: none; }
+    .wa-chip {
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: none;
+      background: #202c33;
+      color: #8696a0;
+      font-size: 0.76rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .wa-chip.active { background: rgba(0, 168, 132, 0.24); color: #00a884; }
+    .wa-arch-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      padding: 10px 14px;
+      background: rgba(0, 168, 132, 0.08);
+      border: none;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      color: #e9edef;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: left;
+    }
+    .wa-arch-banner:hover { background: #202c33; }
     .wa-chat-list {
       flex: 1;
       overflow-y: auto;
@@ -632,7 +670,7 @@
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-12.5 7.5L3 20.5l1.6-5.2A8.5 8.5 0 1 1 21 11.5z"/></svg>
         </div>
         <div>
-          <h1>WhatsApp Bridge Studio <span style="font-size:0.78rem;color:var(--muted);font-weight:400;" id="verBadge">v2.2.2</span></h1>
+          <h1>WhatsApp Bridge Studio <span style="font-size:0.78rem;color:var(--muted);font-weight:400;" id="verBadge">v2.3.0</span></h1>
           <p id="subInfo">Cargando estado del servicio...</p>
         </div>
       </div>
@@ -685,6 +723,7 @@
             <span class="wa-side-title">💬 WhatsApp Web</span>
             <div style="display:flex; gap:6px;">
               <button class="wa-icon-btn" id="btnNewChat" type="button" title="Iniciar chat por número">+ Nuevo</button>
+              <button class="wa-icon-btn" id="btnSyncChats" type="button" title="Sincronizar contactos, listas y archivados">🔄</button>
               <button class="wa-icon-btn" id="btnRefreshChats" type="button" title="Actualizar chats">↻</button>
             </div>
           </div>
@@ -694,6 +733,7 @@
           </div>
           <div class="wa-search-wrap">
             <input id="chatSearch" type="search" placeholder="Buscar o filtrar chats..." />
+            <div class="wa-filter-row" id="chatFilterRow"></div>
           </div>
           <div class="wa-chat-list" id="waChatList">
             <div style="padding:20px; text-align:center; color:#8696a0; font-size:0.84rem;">Cargando conversaciones...</div>
@@ -711,6 +751,8 @@
               </div>
             </div>
             <div class="wa-head-actions">
+              <button class="wa-icon-btn" id="btnPinChat" type="button" title="Fijar / Desfijar chat" style="display:none;">📌</button>
+              <button class="wa-icon-btn" id="btnArchiveChat" type="button" title="Archivar / Desarchivar chat" style="display:none;">📥</button>
               <button class="wa-icon-btn" id="btnTogglePollDrawer" type="button" title="Enviar encuesta">📊 Encuesta</button>
               <button class="wa-icon-btn" id="btnToggleChatFS" type="button" title="Expandir pantalla completa">⛶</button>
             </div>
@@ -1088,6 +1130,10 @@
     let ACCOUNTS = [];
     let CURRENT_ACCOUNT_ID = localStorage.getItem('wa_studio_acct') || 'default';
     let CHATS_LIST = [];
+    let CHAT_LISTS = [];
+    let CHAT_FILTER = 'all';
+    let SHOW_ARCHIVED = false;
+    let ARCHIVED_COUNT = 0;
     let ACTIVE_CHAT_JID = null;
     let ACTIVE_CHAT_META = null;
     let CHAT_MESSAGES = [];
@@ -1438,6 +1484,10 @@
               document.getElementById('pairCodeVal').textContent = msg.data.code;
               document.getElementById('pairCodeExp').textContent = `Expira aprox. en ${msg.data.expires_in_sec || 160}s`;
               document.getElementById('pairCodeBox').style.display = 'block';
+            } else if (msg.type === 'chats_synced') {
+              if (!msg.account_id || msg.account_id === CURRENT_ACCOUNT_ID) {
+                loadChats(true);
+              }
             } else if (msg.type === 'message_received' || msg.type === 'message_sent' || msg.type === 'poll_vote_received' || msg.type === 'reaction_received' || msg.type === 'broadcast_done') {
               EVENT_ITEMS.unshift({ type: msg.type, ts: new Date().toLocaleTimeString(), data: msg.data });
               if (EVENT_ITEMS.length > 50) EVENT_ITEMS.length = 50;
@@ -1538,17 +1588,82 @@
       }
     }
 
+    function renderChatFilters() {
+      const row = document.getElementById('chatFilterRow');
+      if (!row) return;
+      const defs = [
+        ['all', 'Todos'],
+        ['unread', 'No leídos'],
+        ['direct', 'Individuales'],
+        ['groups', 'Grupos'],
+      ];
+      for (const l of (CHAT_LISTS || [])) {
+        const icon = l.list_type === 'FAVORITES' ? '⭐ ' : '';
+        defs.push([`list:${l.list_id}`, `${icon}${l.name || l.list_id}`]);
+      }
+      if (!defs.some(([k]) => k === CHAT_FILTER)) CHAT_FILTER = 'all';
+      row.innerHTML = '';
+      for (const [key, label] of defs) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'wa-chip' + (CHAT_FILTER === key ? ' active' : '');
+        b.textContent = label;
+        b.onclick = () => {
+          CHAT_FILTER = key;
+          SHOW_ARCHIVED = false;
+          renderChatFilters();
+          renderChatList();
+        };
+        row.appendChild(b);
+      }
+    }
+
     function renderChatList() {
       const box = document.getElementById('waChatList');
       const q = (document.getElementById('chatSearch').value || '').trim().toLowerCase();
-      const items = (CHATS_LIST || []).filter(c =>
-        !q || (c.name || '').toLowerCase().includes(q) || (c.chat_jid || '').toLowerCase().includes(q) || (c.last_message || '').toLowerCase().includes(q)
-      );
+      const archivedTotal = (CHATS_LIST || []).filter(c => !!c.archived).length || ARCHIVED_COUNT;
+      const items = (CHATS_LIST || []).filter(c => {
+        if (SHOW_ARCHIVED) {
+          if (!c.archived) return false;
+        } else {
+          if (c.archived && !q) return false;
+          if (CHAT_FILTER === 'unread' && !(Number(c.unread_count || 0) > 0 || c.marked_unread)) return false;
+          if (CHAT_FILTER === 'direct' && (c.is_group || c.is_channel)) return false;
+          if (CHAT_FILTER === 'groups' && !c.is_group && !c.is_channel) return false;
+          if (CHAT_FILTER.startsWith('list:')) {
+            const lid = CHAT_FILTER.slice(5);
+            if (!Array.isArray(c.list_ids) || !c.list_ids.includes(lid)) return false;
+          }
+        }
+        return !q || (c.name || '').toLowerCase().includes(q) || (c.chat_jid || '').toLowerCase().includes(q) || (c.last_message || '').toLowerCase().includes(q);
+      });
+      box.innerHTML = '';
+
+      if (SHOW_ARCHIVED || (!q && archivedTotal > 0)) {
+        const ban = document.createElement('button');
+        ban.type = 'button';
+        ban.className = 'wa-arch-banner';
+        ban.innerHTML = SHOW_ARCHIVED
+          ? `<span>← Volver a Chats (Archivados)</span><span style="color:#00a884;">${archivedTotal}</span>`
+          : `<span>📥 Archivados</span><span style="color:#00a884;">${archivedTotal}</span>`;
+        ban.onclick = () => {
+          SHOW_ARCHIVED = !SHOW_ARCHIVED;
+          renderChatList();
+        };
+        box.appendChild(ban);
+      }
+
       if (items.length === 0) {
-        box.innerHTML = `<div style="padding:22px 14px; text-align:center; color:#8696a0; font-size:0.84rem;">${CHATS_LIST.length === 0 ? 'Todavía no hay chats guardados en SQLite. Enviá o recibí un mensaje, o usá + Nuevo.' : 'Sin coincidencias para esa búsqueda.'}</div>`;
+        const empty = document.createElement('div');
+        empty.style.cssText = 'padding:22px 14px; text-align:center; color:#8696a0; font-size:0.84rem;';
+        empty.textContent = SHOW_ARCHIVED
+          ? 'No hay chats archivados.'
+          : (CHATS_LIST.length === 0 ? 'Todavía no hay chats cargados. Tocá 🔄 para sincronizar o + Nuevo.' : 'Sin coincidencias para este filtro.');
+        box.appendChild(empty);
         return;
       }
-      box.innerHTML = '';
+
+      const nowSec = Math.floor(Date.now() / 1000);
       for (const c of items) {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -1576,12 +1691,29 @@
         const prefix = c.last_from_me ? '✓ ' : '';
         prev.textContent = prefix + (c.last_message || (c.last_message_type ? `[${c.last_message_type}]` : c.chat_jid));
         bot.appendChild(prev);
-        if (Number(c.unread_count || 0) > 0) {
+
+        const rightMeta = document.createElement('span');
+        rightMeta.style.cssText = 'display:inline-flex; align-items:center; gap:4px; flex-shrink:0;';
+        if (c.pinned) {
+          const pinEl = document.createElement('span');
+          pinEl.textContent = '📌';
+          pinEl.style.fontSize = '0.72rem';
+          rightMeta.appendChild(pinEl);
+        }
+        const muteEnd = Number(c.mute_end_time || 0);
+        if (muteEnd < 0 || muteEnd > nowSec) {
+          const muteEl = document.createElement('span');
+          muteEl.textContent = '🔇';
+          muteEl.style.fontSize = '0.72rem';
+          rightMeta.appendChild(muteEl);
+        }
+        if (Number(c.unread_count || 0) > 0 || c.marked_unread) {
           const badge = document.createElement('span');
           badge.className = 'wa-unread';
-          badge.textContent = String(c.unread_count);
-          bot.appendChild(badge);
+          badge.textContent = Number(c.unread_count || 0) > 0 ? String(c.unread_count) : '•';
+          rightMeta.appendChild(badge);
         }
+        if (rightMeta.childNodes.length > 0) bot.appendChild(rightMeta);
         meta.append(top, bot);
         btn.append(av, meta);
         btn.onclick = () => openChat(c.chat_jid, c);
@@ -1591,13 +1723,42 @@
 
     async function loadChats(silent = false) {
       try {
-        const res = await apiFetch('./api/chats?limit=150');
+        const res = await apiFetch('./api/chats?limit=250');
         if (!res.ok) return;
         const data = await res.json();
         CHATS_LIST = data.chats || [];
+        CHAT_LISTS = data.lists || [];
+        ARCHIVED_COUNT = Number(data.archived_count || 0);
+        if (ACTIVE_CHAT_JID) {
+          const refreshed = CHATS_LIST.find(c => c.chat_jid === ACTIVE_CHAT_JID);
+          if (refreshed) ACTIVE_CHAT_META = refreshed;
+        }
+        renderChatFilters();
         renderChatList();
+        updateActiveChatHeader();
       } catch (err) {
         if (!silent) showBox('chatErrBox', 'err', `Error cargando chats: ${err.message}`);
+      }
+    }
+
+    async function syncWhatsAppChats() {
+      const btn = document.getElementById('btnSyncChats');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await apiFetch('./api/chats/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ full_sync: true }),
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.details || `HTTP ${res.status}`);
+        }
+        await loadChats(true);
+      } catch (err) {
+        showBox('chatErrBox', 'err', `Error sincronizando WhatsApp: ${err.message}`);
+      } finally {
+        if (btn) btn.disabled = false;
       }
     }
 
@@ -1605,18 +1766,32 @@
       const av = document.getElementById('chatPeerAvatar');
       const nameEl = document.getElementById('chatPeerName');
       const subEl = document.getElementById('chatPeerSub');
+      const pinBtn = document.getElementById('btnPinChat');
+      const archBtn = document.getElementById('btnArchiveChat');
       if (!ACTIVE_CHAT_JID) {
         av.className = 'wa-avatar';
         av.textContent = 'WA';
         nameEl.textContent = 'Seleccioná un chat';
         subEl.textContent = 'Historial local SQLite + WebSocket en vivo';
+        if (pinBtn) pinBtn.style.display = 'none';
+        if (archBtn) archBtn.style.display = 'none';
         return;
       }
-      const m = ACTIVE_CHAT_META || {};
+      const m = CHATS_LIST.find(c => c.chat_jid === ACTIVE_CHAT_JID) || ACTIVE_CHAT_META || {};
       av.className = 'wa-avatar' + (m.is_channel ? ' channel' : (m.is_group ? ' group' : ''));
       av.textContent = chatInitials(m.name, ACTIVE_CHAT_JID);
       nameEl.textContent = m.name || ACTIVE_CHAT_JID;
       subEl.textContent = ACTIVE_CHAT_JID;
+      if (pinBtn) {
+        pinBtn.style.display = 'inline-flex';
+        pinBtn.textContent = m.pinned ? '📍' : '📌';
+        pinBtn.title = m.pinned ? 'Desfijar chat' : 'Fijar chat';
+      }
+      if (archBtn) {
+        archBtn.style.display = 'inline-flex';
+        archBtn.textContent = m.archived ? '📤' : '📥';
+        archBtn.title = m.archived ? 'Desarchivar chat' : 'Archivar chat';
+      }
     }
 
     function renderChatMessages(preserveScroll = false) {
@@ -2156,6 +2331,27 @@
       }
     });
 
+    document.getElementById('btnSyncChats').addEventListener('click', syncWhatsAppChats);
+    document.getElementById('btnPinChat').addEventListener('click', async () => {
+      if (!ACTIVE_CHAT_JID) return;
+      const cur = CHATS_LIST.find(c => c.chat_jid === ACTIVE_CHAT_JID) || ACTIVE_CHAT_META || {};
+      await apiFetch(`./api/chats/${encodeURIComponent(ACTIVE_CHAT_JID)}/pin`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pinned: !cur.pinned }),
+      });
+      await loadChats(true);
+    });
+    document.getElementById('btnArchiveChat').addEventListener('click', async () => {
+      if (!ACTIVE_CHAT_JID) return;
+      const cur = CHATS_LIST.find(c => c.chat_jid === ACTIVE_CHAT_JID) || ACTIVE_CHAT_META || {};
+      await apiFetch(`./api/chats/${encodeURIComponent(ACTIVE_CHAT_JID)}/archive`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ archived: !cur.archived }),
+      });
+      await loadChats(true);
+    });
     document.getElementById('btnRefreshChats').addEventListener('click', () => loadChats(false));
     document.getElementById('chatSearch').addEventListener('input', renderChatList);
     document.getElementById('btnNewChat').addEventListener('click', () => {

@@ -1,15 +1,22 @@
 package main
 
 import (
+	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"mime"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
+
+	"go.mau.fi/whatsmeow/appstate"
+	"go.mau.fi/whatsmeow/types"
 )
 
 func (m *BridgeManager) handleChats(w http.ResponseWriter, r *http.Request) {
@@ -22,9 +29,9 @@ func (m *BridgeManager) handleChats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	limit := 100
+	limit := 250
 	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 500 {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 1000 {
 			limit = n
 		}
 	}
@@ -35,20 +42,97 @@ func (m *BridgeManager) handleChats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Merge cached groups/channels that have no stored messages yet so users can initiate chats right away
-	seen := make(map[string]bool, len(chats))
-	for _, c := range chats {
-		seen[c.ChatJID] = true
+	lists, err := m.meta.ListChatLists(m.AccountID())
+	if err != nil {
+		lists = []StoredChatList{}
 	}
 
 	m.mu.RLock()
+	cli := m.client
 	cachedGroups := append([]ChatSummary(nil), m.groupsCache...)
 	m.mu.RUnlock()
 
+	if len(cachedGroups) == 0 && m.IsConnected() {
+		gctx, gcancel := context.WithTimeout(r.Context(), 5*time.Second)
+		if fetched, gerr := m.ListGroups(gctx, false); gerr == nil {
+			cachedGroups = fetched
+		}
+		gcancel()
+	}
+
+	groupNames := make(map[string]ChatSummary, len(cachedGroups))
+	for _, g := range cachedGroups {
+		groupNames[g.JID] = g
+	}
+
+	contactNames := make(map[string]string)
+	ownUser := ""
+	if cli != nil && cli.Store != nil {
+		if cli.Store.ID != nil {
+			ownUser = cli.Store.ID.User
+		}
+		if cli.Store.Contacts != nil {
+			if allContacts, cerr := cli.Store.Contacts.GetAllContacts(r.Context()); cerr == nil {
+				for rawJID, info := range allContacts {
+					norm := normalizeChatJID(r.Context(), cli, rawJID.String(), "")
+					if norm.IsEmpty() || norm.Server != types.DefaultUserServer || (ownUser != "" && norm.User == ownUser) {
+						continue
+					}
+					if disp := firstNonEmpty(info.FullName, info.FirstName, info.BusinessName, info.PushName); disp != "" {
+						if _, exists := contactNames[norm.String()]; !exists {
+							contactNames[norm.String()] = disp
+						}
+					}
+				}
+			}
+		}
+	}
+
+	seen := make(map[string]bool, len(chats))
+	archivedCount := 0
+	for i := range chats {
+		seen[chats[i].ChatJID] = true
+		if chats[i].Archived {
+			archivedCount++
+		}
+		if strings.TrimSpace(chats[i].Name) == "" {
+			if g, ok := groupNames[chats[i].ChatJID]; ok && strings.TrimSpace(g.Name) != "" {
+				chats[i].Name = g.Name
+			} else if cname, ok := contactNames[chats[i].ChatJID]; ok {
+				chats[i].Name = cname
+			}
+		}
+	}
+
+	// Merge individual 1:1 WhatsApp contacts that do not have messages stored yet
+	var extraDirect []StoredChat
+	for jidStr, cname := range contactNames {
+		if seen[jidStr] {
+			continue
+		}
+		seen[jidStr] = true
+		extraDirect = append(extraDirect, StoredChat{
+			AccountID: m.AccountID(),
+			ChatJID:   jidStr,
+			Name:      cname,
+		})
+	}
+	sort.Slice(extraDirect, func(i, j int) bool {
+		return strings.ToLower(extraDirect[i].Name) < strings.ToLower(extraDirect[j].Name)
+	})
+	for _, c := range extraDirect {
+		if len(chats) >= limit {
+			break
+		}
+		chats = append(chats, c)
+	}
+
+	// Merge cached groups/channels that have no stored messages yet
 	for _, g := range cachedGroups {
 		if seen[g.JID] || len(chats) >= limit {
 			continue
 		}
+		seen[g.JID] = true
 		chats = append(chats, StoredChat{
 			AccountID:   m.AccountID(),
 			ChatJID:     g.JID,
@@ -60,9 +144,41 @@ func (m *BridgeManager) handleChats(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"ok":         true,
-		"account_id": m.AccountID(),
-		"chats":      chats,
+		"ok":             true,
+		"account_id":     m.AccountID(),
+		"chats":          chats,
+		"lists":          lists,
+		"archived_count": archivedCount,
+	})
+}
+
+func (m *BridgeManager) handleChatsSync(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !m.checkAPIKey(r, false) {
+		writeJSON(w, http.StatusUnauthorized, map[string]interface{}{"ok": false, "details": "Invalid or missing API Key"})
+		return
+	}
+
+	var req struct {
+		FullSync bool `json:"full_sync"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	chatsCnt, listsCnt, err := m.SyncAppStateAndContacts(ctx, req.FullSync)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]interface{}{"ok": false, "details": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"ok":          true,
+		"account_id":  m.AccountID(),
+		"chats_count": chatsCnt,
+		"lists_count": listsCnt,
 	})
 }
 
@@ -75,7 +191,7 @@ func (m *BridgeManager) handleChatByJID(w http.ResponseWriter, r *http.Request) 
 	trimmed := strings.TrimPrefix(r.URL.Path, "/api/chats/")
 	parts := strings.SplitN(trimmed, "/", 2)
 	if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "expected /api/chats/{jid}/messages or /api/chats/{jid}/read"})
+		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "expected /api/chats/{jid}/{messages|read|archive|pin}"})
 		return
 	}
 
@@ -124,10 +240,92 @@ func (m *BridgeManager) handleChatByJID(w http.ResponseWriter, r *http.Request) 
 			writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"ok": false, "details": err.Error()})
 			return
 		}
+		m.mu.RLock()
+		cli := m.client
+		m.mu.RUnlock()
+		if cli != nil && cli.IsConnected() && cli.IsLoggedIn() {
+			if parsed, perr := types.ParseJID(chatJID); perr == nil {
+				go func(j types.JID) {
+					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+					defer cancel()
+					_ = cli.SendAppState(ctx, appstate.BuildMarkChatAsRead(j, true, time.Time{}, nil))
+				}(parsed)
+			}
+		}
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"ok":         true,
 			"account_id": m.AccountID(),
 			"chat_jid":   chatJID,
+		})
+	case "archive":
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Archived bool `json:"archived"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "Invalid JSON body"})
+			return
+		}
+		if err := m.meta.SetChatArchived(m.AccountID(), chatJID, req.Archived); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"ok": false, "details": err.Error()})
+			return
+		}
+		m.mu.RLock()
+		cli := m.client
+		m.mu.RUnlock()
+		if cli != nil && cli.IsConnected() && cli.IsLoggedIn() {
+			if parsed, perr := types.ParseJID(chatJID); perr == nil {
+				go func(j types.JID, arch bool) {
+					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+					defer cancel()
+					_ = cli.SendAppState(ctx, appstate.BuildArchive(j, arch, time.Time{}, nil))
+				}(parsed, req.Archived)
+			}
+		}
+		m.broadcastChatsSynced("archive_api")
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"ok":         true,
+			"account_id": m.AccountID(),
+			"chat_jid":   chatJID,
+			"archived":   req.Archived,
+		})
+	case "pin":
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Pinned bool `json:"pinned"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "Invalid JSON body"})
+			return
+		}
+		if err := m.meta.SetChatPinned(m.AccountID(), chatJID, req.Pinned, 0); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"ok": false, "details": err.Error()})
+			return
+		}
+		m.mu.RLock()
+		cli := m.client
+		m.mu.RUnlock()
+		if cli != nil && cli.IsConnected() && cli.IsLoggedIn() {
+			if parsed, perr := types.ParseJID(chatJID); perr == nil {
+				go func(j types.JID, pin bool) {
+					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+					defer cancel()
+					_ = cli.SendAppState(ctx, appstate.BuildPin(j, pin))
+				}(parsed, req.Pinned)
+			}
+		}
+		m.broadcastChatsSynced("pin_api")
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"ok":         true,
+			"account_id": m.AccountID(),
+			"chat_jid":   chatJID,
+			"pinned":     req.Pinned,
 		})
 	default:
 		writeJSON(w, http.StatusNotFound, map[string]interface{}{"ok": false, "details": "unknown chat endpoint"})

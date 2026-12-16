@@ -25,6 +25,7 @@ from .const import (
     CONF_MAP_POLL_ACTIONS,
     DEFAULT_ACCOUNT_ID,
     DOMAIN,
+    EVENT_CHATS_SYNCED,
     EVENT_GROUPS_RECEIVED,
     EVENT_MESSAGE_RECEIVED,
     EVENT_MESSAGE_SENT,
@@ -362,6 +363,14 @@ class WhatsAppStudioCoordinator:
                                 "poll_id": data.get("poll_id"),
                             },
                         )
+            self._notify_listeners()
+        elif ev_type == "chats_synced":
+            payload = {
+                **data,
+                "config_entry_id": self.entry.entry_id,
+                "instance": self.entry.title,
+            }
+            self.hass.bus.async_fire(EVENT_CHATS_SYNCED, payload)
             self._notify_listeners()
         elif ev_type == "reaction_received":
             self.record_last_event(

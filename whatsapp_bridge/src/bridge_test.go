@@ -562,3 +562,84 @@ func TestMetaStoreChatsMessagesAndMediaEndpoints(t *testing.T) {
 		t.Fatalf("expected /health 200 without auth, got %d", wHealth.Code)
 	}
 }
+
+func TestChatListsPinnedAndArchivedMetaStoreAndAPI(t *testing.T) {
+	storeDir := t.TempDir()
+	ms, err := OpenMetaStore(filepath.Join(storeDir, "bridge_meta.db"))
+	if err != nil {
+		t.Fatalf("OpenMetaStore failed: %v", err)
+	}
+
+	dmJID := "15550191111@s.whatsapp.net"
+	archJID := "15550192222@s.whatsapp.net"
+	grpJID := "120363000111@g.us"
+
+	_ = ms.UpsertChatMeta(StoredChat{AccountID: "default", ChatJID: dmJID, Name: "Alice", LastTS: 100})
+	_ = ms.UpsertChatMeta(StoredChat{AccountID: "default", ChatJID: grpJID, Name: "Family", IsGroup: true, LastTS: 200})
+	_ = ms.UpsertChatMeta(StoredChat{AccountID: "default", ChatJID: archJID, Name: "Old Chat", LastTS: 300, Archived: true})
+
+	_ = ms.UpsertChatList(StoredChatList{
+		AccountID:  "default",
+		ListID:     "fav_1",
+		Name:       "Favorites",
+		ListType:   "FAVORITES",
+		OrderIndex: 1,
+		IsActive:   true,
+	})
+	_ = ms.SetChatListMember("default", "fav_1", dmJID, true)
+	_ = ms.SetChatListMember("default", "fav_1", archJID, true)
+
+	// Pinning dmJID should lift it above grpJID even with lower LastTS
+	_ = ms.SetChatPinned("default", dmJID, true, 500)
+	_ = ms.SetChatMuted("default", dmJID, -1)
+
+	cfg := defaultConfig()
+	mgr := NewBridgeManager(cfg, "", false, storeDir, ms)
+	defer mgr.Close()
+	handler := mgr.buildMux()
+
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/chats", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 from /api/chats, got %d", w.Code)
+	}
+	var resp struct {
+		OK            bool             `json:"ok"`
+		Chats         []StoredChat     `json:"chats"`
+		Lists         []StoredChatList `json:"lists"`
+		ArchivedCount int              `json:"archived_count"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("invalid json: %v", err)
+	}
+	if resp.ArchivedCount != 1 {
+		t.Fatalf("expected archived_count=1, got %d", resp.ArchivedCount)
+	}
+	if len(resp.Chats) != 3 || resp.Chats[0].ChatJID != dmJID || !resp.Chats[0].Pinned || resp.Chats[0].MuteEndTime != -1 {
+		t.Fatalf("expected pinned DM chat first, got %+v", resp.Chats)
+	}
+	if len(resp.Chats[0].ListIDs) != 1 || resp.Chats[0].ListIDs[0] != "fav_1" {
+		t.Fatalf("expected dmJID to belong to fav_1, got %+v", resp.Chats[0].ListIDs)
+	}
+	// List count should exclude archived chats (1 instead of 2)
+	if len(resp.Lists) != 1 || resp.Lists[0].Count != 1 {
+		t.Fatalf("expected 1 active list with non-archived count=1, got %+v", resp.Lists)
+	}
+
+	// API unarchive & pin toggles
+	wArch := httptest.NewRecorder()
+	handler.ServeHTTP(wArch, httptest.NewRequest(http.MethodPost, "/api/chats/"+archJID+"/archive", bytes.NewBufferString(`{"archived":false}`)))
+	if wArch.Code != http.StatusOK {
+		t.Fatalf("expected 200 unarchiving, got %d", wArch.Code)
+	}
+	wPin := httptest.NewRecorder()
+	handler.ServeHTTP(wPin, httptest.NewRequest(http.MethodPost, "/api/chats/"+dmJID+"/pin", bytes.NewBufferString(`{"pinned":false}`)))
+	if wPin.Code != http.StatusOK {
+		t.Fatalf("expected 200 unpinning, got %d", wPin.Code)
+	}
+
+	afterChats, _ := ms.ListChats("default", 10)
+	if afterChats[0].ChatJID != archJID || afterChats[0].Archived {
+		t.Fatalf("expected unarchived archJID (ts=300) first after unpinning dmJID, got %+v", afterChats)
+	}
+}

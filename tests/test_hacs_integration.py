@@ -94,7 +94,7 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertTrue(data["config_flow"])
         self.assertEqual(data["requirements"], [])
         self.assertEqual(data["iot_class"], "local_push")
-        self.assertEqual(data["version"], "2.2.2")
+        self.assertEqual(data["version"], "2.3.0")
         self.assertIn("messaging_notifications.chat_apps", data.get("categories", []))
         self.assertEqual(data.get("dependencies"), ["frontend", "http", "websocket_api"])
 
@@ -107,6 +107,9 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertIn("getGridOptions", src)
         self.assertIn("window.customCards", src)
         self.assertIn("is-fullscreen", src)
+        self.assertIn("whatsapp_studio/sync_chats", src)
+        self.assertIn("whatsapp_studio/archive_chat", src)
+        self.assertIn("whatsapp_studio/pin_chat", src)
         if node := shutil.which("node"):
             subprocess.run([node, "--check", str(card_js)], check=True)
 
@@ -117,6 +120,7 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertIn('id="tab-chats"', src)
         self.assertIn('data-tab="chats"', src)
         self.assertIn("./api/chats", src)
+        self.assertIn("./api/chats/sync", src)
         match = re.search(r"<script>([\s\S]*)</script>", src)
         self.assertIsNotNone(match, "missing inline <script> in index.html")
         if node := shutil.which("node"):
@@ -357,6 +361,15 @@ class TestClientAPIAndAssistBridge(unittest.TestCase):
 
         asyncio.run(client_ok.async_mark_chat_read("15550199999@s.whatsapp.net"))
         self.assertIn("/api/chats/15550199999%40s.whatsapp.net/read", sess_ok.calls[-1][1])
+
+        asyncio.run(client_ok.async_sync_chats(True))
+        self.assertTrue(sess_ok.calls[-1][1].endswith("/api/chats/sync"))
+
+        asyncio.run(client_ok.async_archive_chat("15550199999@s.whatsapp.net", True))
+        self.assertIn("/api/chats/15550199999%40s.whatsapp.net/archive", sess_ok.calls[-1][1])
+
+        asyncio.run(client_ok.async_pin_chat("15550199999@s.whatsapp.net", True))
+        self.assertIn("/api/chats/15550199999%40s.whatsapp.net/pin", sess_ok.calls[-1][1])
 
     def test_assist_whitelist_and_prompt_extraction(self) -> None:
         allowed = self.assist.parse_allowed_numbers("+1 555-019-9999, 59899000111@s.whatsapp.net")

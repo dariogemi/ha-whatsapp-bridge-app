@@ -238,6 +238,7 @@ func (m *BridgeManager) attachFreshClient() error {
 			if m.hub != nil {
 				m.hub.Broadcast("status", m.AccountID(), m.statusSnapshot())
 			}
+			go m.autoSyncOnConnect()
 
 		case *events.Disconnected:
 			m.mu.RLock()
@@ -269,6 +270,22 @@ func (m *BridgeManager) attachFreshClient() error {
 
 		case *events.Message:
 			go m.handleIncomingMessage(client, v)
+		case *events.HistorySync:
+			go m.handleHistorySync(client, v)
+		case *events.Archive:
+			go m.handleArchiveEvent(client, v)
+		case *events.Pin:
+			go m.handlePinEvent(client, v)
+		case *events.Mute:
+			go m.handleMuteEvent(client, v)
+		case *events.MarkChatAsRead:
+			go m.handleMarkChatAsReadEvent(client, v)
+		case *events.Contact:
+			go m.handleContactEvent(client, v)
+		case *events.LabelEdit:
+			go m.handleLabelEditEvent(v)
+		case *events.LabelAssociationChat:
+			go m.handleLabelAssociationChatEvent(client, v)
 		}
 	})
 
@@ -777,6 +794,7 @@ func (m *BridgeManager) buildMux() http.Handler {
 	mux.HandleFunc("/api/ha-send", m.handleHASend)
 	mux.HandleFunc("/api/send", m.handleSend)
 	mux.HandleFunc("/api/chats", m.handleChats)
+	mux.HandleFunc("/api/chats/sync", m.handleChatsSync)
 	mux.HandleFunc("/api/chats/", m.handleChatByJID)
 	mux.HandleFunc("/api/media/", m.handleMediaByID)
 	mux.HandleFunc("/api/groups", m.handleGroups)
@@ -871,6 +889,7 @@ func (r *AccountRegistry) buildMux() http.Handler {
 	mux.HandleFunc("/api/ha-send", r.forAccount((*BridgeManager).handleHASend))
 	mux.HandleFunc("/api/send", r.forAccount((*BridgeManager).handleSend))
 	mux.HandleFunc("/api/chats", r.forAccount((*BridgeManager).handleChats))
+	mux.HandleFunc("/api/chats/sync", r.forAccount((*BridgeManager).handleChatsSync))
 	mux.HandleFunc("/api/chats/", r.forAccount((*BridgeManager).handleChatByJID))
 	mux.HandleFunc("/api/media/", r.forAccount((*BridgeManager).handleMediaByID))
 	mux.HandleFunc("/api/groups", r.forAccount((*BridgeManager).handleGroups))

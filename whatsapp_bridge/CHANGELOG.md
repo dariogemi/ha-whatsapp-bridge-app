@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.3.0 — Individual Chats, Contacts, WhatsApp Lists, Pinned & Archived Sync
+- **Full Individual 1:1 Chats & History Sync (`sync.go`, `chats.go`, `inbound.go`):** Handles `events.HistorySync`, `events.Contact`, and `whatsmeow`'s local contact store (`Contacts.GetAllContacts`) + LID-to-PN JID canonicalization so every individual 1:1 chat and contact appears with its real name and recent history (not only groups).
+- **WhatsApp Lists, Pinned, Muted & Archived State (`meta_store.go`, `chats.go`):** Syncs and persists `chat_lists`, `chat_list_members`, `archived`, `pinned`, `pinned_at`, `mute_end_time`, and `marked_unread` via AppState patches (`WAPatchCriticalUnblockLow`, `WAPatchRegularHigh`, `WAPatchRegular`, `WAPatchRegularLow`).
+- **Bi-Directional Sync Endpoints (`POST /api/chats/sync`, `POST /api/chats/{jid}/archive`, `POST /api/chats/{jid}/pin`):** Triggers on-demand sync and mirrors Archive/Pin/Mark-Read actions back to your phone via WhatsApp AppState.
+- **Lovelace Card & App Ingress UI Parity (`whatsapp-studio-chat-card.js`, `ui/index.html`):** Added horizontally scrollable WhatsApp list filter chips (`All`, `Unread`, `Chats`, `Groups`, custom WhatsApp lists & `⭐ Favorites`), collapsible **📥 Archived (`N`)** view (excluding archived chats from main views), `📌` pinned sorting & indicators, `🔇` mute indicator, and **🔄 Sync WhatsApp** button.
+
 ## 2.2.2 — Native Ingress WhatsApp Web Chats, App Auto-Discovery & Multi-Account Triggers
 - **Built-in `💬 Chats` Tab Inside App Ingress UI (`ui/index.html`):** Full split-pane WhatsApp Web chat client embedded directly in the Add-on/App sidebar UI — send/receive messages, view inline images/videos/voice notes, attach files, record microphone voice notes, launch polls, react with emojis, toggle full-screen (`⛶`), and start new chats with zero Marketplace/HACS setup required.
 - **1-Click App URL Auto-Discovery (`config_flow.py`, `const.py`):** Automatically probes installed Supervisor `*_whatsapp_bridge` add-ons (defaulting to `http://53921abc-whatsapp-bridge:8765`, `local-whatsapp-bridge`, and `127.0.0.1`) during integration setup.

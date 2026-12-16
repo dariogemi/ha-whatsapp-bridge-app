@@ -142,12 +142,14 @@ func resolveSenderPhone(ctx context.Context, cli *whatsmeow.Client, info types.M
 }
 
 func (m *BridgeManager) resolveChatName(ctx context.Context, chatJID types.JID) string {
-	if chatJID.Server != types.GroupServer && chatJID.Server != types.NewsletterServer {
-		return ""
-	}
 	m.mu.RLock()
+	cli := m.client
 	cached := m.groupsCache
 	m.mu.RUnlock()
+
+	if chatJID.Server != types.GroupServer && chatJID.Server != types.NewsletterServer {
+		return resolveContactDisplayName(ctx, cli, chatJID)
+	}
 	for _, g := range cached {
 		if g.JID == chatJID.String() || g.ID == chatJID.User {
 			return g.Name
@@ -438,7 +440,17 @@ func (m *BridgeManager) handleIncomingMessage(cli *whatsmeow.Client, evt *events
 		return
 	}
 
-	chatName := m.resolveChatName(ctx, evt.Info.Chat)
+	pnHint := ""
+	if evt.Info.Chat.User == evt.Info.Sender.User && evt.Info.SenderAlt.Server == types.DefaultUserServer {
+		pnHint = evt.Info.SenderAlt.String()
+	}
+	canonicalChat := normalizeChatJID(ctx, cli, evt.Info.Chat.String(), pnHint)
+	if canonicalChat.IsEmpty() {
+		canonicalChat = evt.Info.Chat.ToNonAD()
+	}
+	chatJIDStr := canonicalChat.String()
+
+	chatName := m.resolveChatName(ctx, canonicalChat)
 	body := extractMessageBody(evt.Message)
 	allowedForAutomation := shouldProcessIncoming(IncomingFilterMeta{
 		Mode:              cfg.IncomingMessagesMode,
@@ -491,7 +503,7 @@ func (m *BridgeManager) handleIncomingMessage(cli *whatsmeow.Client, evt *events
 		_ = m.meta.UpsertChatMessage(StoredChatMessage{
 			AccountID:     m.AccountID(),
 			MessageID:     string(evt.Info.ID),
-			ChatJID:       evt.Info.Chat.String(),
+			ChatJID:       chatJIDStr,
 			Sender:        senderPhone,
 			SenderName:    evt.Info.PushName,
 			Body:          body,
@@ -514,8 +526,8 @@ func (m *BridgeManager) handleIncomingMessage(cli *whatsmeow.Client, evt *events
 		if evt.Info.IsFromMe && m.hub != nil {
 			mirrorPayload := map[string]interface{}{
 				"message_id":  string(evt.Info.ID),
-				"chat_jid":    evt.Info.Chat.String(),
-				"from":        evt.Info.Chat.String(),
+				"chat_jid":    chatJIDStr,
+				"from":        chatJIDStr,
 				"body":        body,
 				"type":        msgType,
 				"sender":      senderPhone,
@@ -546,8 +558,8 @@ func (m *BridgeManager) handleIncomingMessage(cli *whatsmeow.Client, evt *events
 
 	payload := map[string]interface{}{
 		"message_id":  string(evt.Info.ID),
-		"chat_jid":    evt.Info.Chat.String(),
-		"from":        evt.Info.Chat.String(),
+		"chat_jid":    chatJIDStr,
+		"from":        chatJIDStr,
 		"to":          cli.Store.GetJID().String(),
 		"body":        body,
 		"type":        msgType,
@@ -580,7 +592,7 @@ func (m *BridgeManager) handleIncomingMessage(cli *whatsmeow.Client, evt *events
 
 	switch cfg.IncomingLogLevel {
 	case "COMPACT":
-		m.logs.Add("info", fmt.Sprintf("[IN] sender=%s chat=%s type=%s media=%v", senderPhone, evt.Info.Chat.String(), msgType, hasMedia))
+		m.logs.Add("info", fmt.Sprintf("[IN] sender=%s chat=%s type=%s media=%v", senderPhone, chatJIDStr, msgType, hasMedia))
 	case "FULL":
 		rawB, _ := json.Marshal(payload)
 		m.logs.Add("info", fmt.Sprintf("[IN] %s", string(rawB)))

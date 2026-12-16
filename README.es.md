@@ -33,7 +33,7 @@
 
 ---
 
-## WhatsApp Web a Pantalla Completa dentro de Home Assistant (`v2.2.2`)
+## WhatsApp Web a Pantalla Completa dentro de Home Assistant (`v2.3.0`)
 
 Convertí cualquier vista de Home Assistant — o usá directamente la pestaña **💬 Chats** incluida en el panel Ingress de la propia App — en una interfaz **WhatsApp Web** en vivo (`custom:whatsapp-studio-chat-card` incluida automáticamente en la integración Marketplace/HACS, o standalone dentro de la App):
 
@@ -42,6 +42,7 @@ Convertí cualquier vista de Home Assistant — o usá directamente la pestaña 
 </div>
 
 - **Ajuste exacto al viewport:** Se expande por debajo de la barra superior y a la derecha del menú lateral de Home Assistant (adaptándose en tiempo real al colapsar la barra lateral, abrir desde móvil o entrar en modo Edición).
+- **Chats 1 a 1, Listas de WhatsApp, Fijados y Archivados:** Sincroniza contactos individuales e historial, chips dinámicos con tus Listas/Favoritos de WhatsApp, ordenamiento por fijados (`📌`) y sección dedicada de **📥 Archivados** (ocultando archivados de la vista principal, con botones de Fijar/Archivar y botón `🔄`).
 - **Multi-Cuenta y Sincronización en Vivo:** Cambiá de número desde la cabecera, mirá capturas de cámaras inline, reproducí notas de voz, grabá audios desde el micrófono del navegador, reaccioná con emojis y enviá encuestas — todo por proxy seguro WebSocket de HA (funciona remoto vía Nabu Casa sin exponer tu `api_key`).
 
 ---
@@ -84,7 +85,7 @@ La mayoría de los puentes autoalojados dependen de **Chromium headless** o moto
 | [**Tarjeta WhatsApp Full-Screen**](docs/WHATSAPP_DASHBOARD.md) | YAML completo de vista `type: panel`, opciones de la tarjeta, temas y solución de errores |
 | [**Ejemplos de Automatización**](docs/EXAMPLES.md) | Alertas temporales de cámaras, envío multi-destinatario, encuestas accionables, Assist y comandos `!wa-*` |
 | [**Guía Docker Standalone**](docs/DOCKER_STANDALONE.md) | [`docker-compose.yml`](docker-compose.yml) y referencia completa de variables `WA_*` para HA Container/Core |
-| [**Changelog y Novedades**](whatsapp_bridge/CHANGELOG.md) | Historial de versiones (`v2.2.2`) y detalles técnicos del add-on |
+| [**Changelog y Novedades**](whatsapp_bridge/CHANGELOG.md) | Historial de versiones (`v2.3.0`) y detalles técnicos del add-on |
 
 ---
 
@@ -157,7 +158,7 @@ Importá cualquiera de estas automatizaciones directo en tu Home Assistant:
 ---
 
 <details>
-<summary><strong>Avanzado: Referencia API REST, WebSocket y <code>rest_command</code> YAML (v2.2.2)</strong></summary>
+<summary><strong>Avanzado: Referencia API REST, WebSocket y <code>rest_command</code> YAML (v2.3.0)</strong></summary>
 
 > Especificación OpenAPI 3.0.3 interactiva disponible en `GET /api/openapi.json` y dentro de la pestaña **Configuración & API**.
 

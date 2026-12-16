@@ -472,10 +472,7 @@ func (m *BridgeManager) sendMediaBytes(ctx context.Context, recipientJID types.J
 	}
 	isGroup := recipientJID.Server == types.GroupServer
 	isChannel := recipientJID.Server == types.NewsletterServer
-	chatName := ""
-	if isGroup || isChannel {
-		chatName = m.resolveChatName(ctx, recipientJID)
-	}
+	chatName := m.resolveChatName(ctx, recipientJID)
 	nowTS := time.Now().Unix()
 	if m.meta != nil {
 		_ = m.meta.UpsertChatMessage(StoredChatMessage{

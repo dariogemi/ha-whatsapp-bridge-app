@@ -38,6 +38,9 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
 
     websocket_api.async_register_command(hass, ws_list_instances)
     websocket_api.async_register_command(hass, ws_list_chats)
+    websocket_api.async_register_command(hass, ws_sync_chats)
+    websocket_api.async_register_command(hass, ws_archive_chat)
+    websocket_api.async_register_command(hass, ws_pin_chat)
     websocket_api.async_register_command(hass, ws_list_messages)
     websocket_api.async_register_command(hass, ws_send_message)
     websocket_api.async_register_command(hass, ws_react_message)
@@ -81,7 +84,7 @@ def ws_list_instances(
     {
         vol.Required("type"): "whatsapp_studio/chats",
         vol.Optional("entry_id"): str,
-        vol.Optional("limit", default=100): int,
+        vol.Optional("limit", default=250): int,
     }
 )
 @websocket_api.async_response
@@ -95,15 +98,91 @@ async def ws_list_chats(
         connection.send_error(msg["id"], "not_found", "No WhatsApp Bridge Studio instance configured.")
         return
     try:
-        res = await coord.client.async_get_chats(limit=int(msg.get("limit", 100)))
+        res = await coord.client.async_get_chats(limit=int(msg.get("limit", 250)))
         connection.send_result(
             msg["id"],
             {
                 "entry_id": coord.entry.entry_id,
                 "account_id": coord.client.account_id,
                 "chats": res.get("chats", []),
+                "lists": res.get("lists", []),
+                "archived_count": res.get("archived_count", 0),
             },
         )
+    except BridgeAPIError as err:
+        connection.send_error(msg["id"], "bridge_error", str(err))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "whatsapp_studio/sync_chats",
+        vol.Optional("entry_id"): str,
+        vol.Optional("full_sync", default=True): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_sync_chats(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    coord = _resolve_coord(hass, msg.get("entry_id"))
+    if coord is None:
+        connection.send_error(msg["id"], "not_found", "No WhatsApp Bridge Studio instance configured.")
+        return
+    try:
+        res = await coord.client.async_sync_chats(full_sync=bool(msg.get("full_sync", True)))
+        connection.send_result(msg["id"], res)
+    except BridgeAPIError as err:
+        connection.send_error(msg["id"], "bridge_error", str(err))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "whatsapp_studio/archive_chat",
+        vol.Optional("entry_id"): str,
+        vol.Required("chat_jid"): str,
+        vol.Required("archived"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_archive_chat(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    coord = _resolve_coord(hass, msg.get("entry_id"))
+    if coord is None:
+        connection.send_error(msg["id"], "not_found", "No WhatsApp Bridge Studio instance configured.")
+        return
+    try:
+        res = await coord.client.async_archive_chat(msg["chat_jid"], bool(msg["archived"]))
+        connection.send_result(msg["id"], res)
+    except BridgeAPIError as err:
+        connection.send_error(msg["id"], "bridge_error", str(err))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "whatsapp_studio/pin_chat",
+        vol.Optional("entry_id"): str,
+        vol.Required("chat_jid"): str,
+        vol.Required("pinned"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_pin_chat(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    coord = _resolve_coord(hass, msg.get("entry_id"))
+    if coord is None:
+        connection.send_error(msg["id"], "not_found", "No WhatsApp Bridge Studio instance configured.")
+        return
+    try:
+        res = await coord.client.async_pin_chat(msg["chat_jid"], bool(msg["pinned"]))
+        connection.send_result(msg["id"], res)
     except BridgeAPIError as err:
         connection.send_error(msg["id"], "bridge_error", str(err))
 

@@ -185,8 +185,31 @@ class WhatsAppStudioClient:
     async def async_send_presence(self, payload: dict[str, Any]) -> dict[str, Any]:
         return await self._request("POST", "/api/presence", payload=payload, timeout_sec=10)
 
-    async def async_get_chats(self, limit: int = 100) -> dict[str, Any]:
+    async def async_get_chats(self, limit: int = 250) -> dict[str, Any]:
         return await self._request("GET", "/api/chats", params={"limit": str(limit)}, timeout_sec=20)
+
+    async def async_sync_chats(self, full_sync: bool = True) -> dict[str, Any]:
+        return await self._request(
+            "POST", "/api/chats/sync", payload={"full_sync": bool(full_sync)}, timeout_sec=35
+        )
+
+    async def async_archive_chat(self, chat_jid: str, archived: bool) -> dict[str, Any]:
+        encoded = quote(chat_jid, safe="")
+        return await self._request(
+            "POST",
+            f"/api/chats/{encoded}/archive",
+            payload={"archived": bool(archived)},
+            timeout_sec=15,
+        )
+
+    async def async_pin_chat(self, chat_jid: str, pinned: bool) -> dict[str, Any]:
+        encoded = quote(chat_jid, safe="")
+        return await self._request(
+            "POST",
+            f"/api/chats/{encoded}/pin",
+            payload={"pinned": bool(pinned)},
+            timeout_sec=15,
+        )
 
     async def async_get_chat_messages(
         self, chat_jid: str, limit: int = 50, before: int = 0
