@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.2 — Native Ingress WhatsApp Web Chats, App Auto-Discovery & Multi-Account Triggers
+- **Built-in `💬 Chats` Tab Inside App Ingress UI (`ui/index.html`):** Full split-pane WhatsApp Web chat client embedded directly in the Add-on/App sidebar UI — send/receive messages, view inline images/videos/voice notes, attach files, record microphone voice notes, launch polls, react with emojis, toggle full-screen (`⛶`), and start new chats with zero Marketplace/HACS setup required.
+- **1-Click App URL Auto-Discovery (`config_flow.py`, `const.py`):** Automatically probes installed Supervisor `*_whatsapp_bridge` add-ons (defaulting to `http://53921abc-whatsapp-bridge:8765`, `local-whatsapp-bridge`, and `127.0.0.1`) during integration setup.
+- **Multi-Account Device Trigger Scoping (`device_trigger.py`):** Scopes triggers by the selected device's `config_entry_id` when running multiple WhatsApp accounts, and adds `equals_text` + `from_group_id` filters.
+
 ## 2.2.1 — Dashboard Card Hardening & Commercial Documentation Polish
 - **Frontend Card Hardening (`whatsapp-studio-chat-card.js`, `__init__.py`):** added idempotent `_async_register_frontend` called in both `async_setup` and `async_setup_entry`, added `getGridOptions()` for Sections view compatibility, and added post-transition viewport re-measurement on sidebar toggle.
 - **Commercial Documentation Overhaul:** added full-screen Home Assistant WhatsApp Web card showcase screenshot, clear `type: panel` View YAML guide (`Configuration error` fix), 1-click My Home Assistant Blueprint/HACS buttons, and 3-way Go vs Node.js vs Chromium comparison.

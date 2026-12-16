@@ -7,10 +7,12 @@ import importlib.util
 import json
 from pathlib import Path
 import py_compile
+import re
 import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import types
 import unittest
 
@@ -92,7 +94,7 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertTrue(data["config_flow"])
         self.assertEqual(data["requirements"], [])
         self.assertEqual(data["iot_class"], "local_push")
-        self.assertEqual(data["version"], "2.2.1")
+        self.assertEqual(data["version"], "2.2.2")
         self.assertIn("messaging_notifications.chat_apps", data.get("categories", []))
         self.assertEqual(data.get("dependencies"), ["frontend", "http", "websocket_api"])
 
@@ -107,6 +109,24 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertIn("is-fullscreen", src)
         if node := shutil.which("node"):
             subprocess.run([node, "--check", str(card_js)], check=True)
+
+    def test_ingress_ui_chats_tab_and_script_syntax(self) -> None:
+        ui_html = ROOT / "whatsapp_bridge" / "src" / "ui" / "index.html"
+        self.assertTrue(ui_html.is_file(), "missing Ingress UI index.html")
+        src = ui_html.read_text(encoding="utf-8")
+        self.assertIn('id="tab-chats"', src)
+        self.assertIn('data-tab="chats"', src)
+        self.assertIn("./api/chats", src)
+        match = re.search(r"<script>([\s\S]*)</script>", src)
+        self.assertIsNotNone(match, "missing inline <script> in index.html")
+        if node := shutil.which("node"):
+            with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as tmp:
+                tmp.write(match.group(1))
+                tmp_path = Path(tmp.name)
+            try:
+                subprocess.run([node, "--check", str(tmp_path)], check=True)
+            finally:
+                tmp_path.unlink(missing_ok=True)
 
     def test_brand_assets_exist_and_dimensions(self) -> None:
         brand_dir = COMP_DIR / "brand"
@@ -189,7 +209,7 @@ class TestClientAPIAndAssistBridge(unittest.TestCase):
         cls.assist = _load_module("whatsapp_studio.assist_bridge", COMP_DIR / "assist_bridge.py")
         cls.admin_tools = _load_module("whatsapp_studio.admin_tools", COMP_DIR / "admin_tools.py")
 
-        # Minimal stubs so services.py can be imported & tested without Home Assistant installed
+        # Minimal stubs so services.py & device_trigger.py can be imported & tested without Home Assistant installed
         if "voluptuous" not in sys.modules:
             fake_vol = types.ModuleType("voluptuous")
             fake_vol.Schema = lambda s: s
@@ -205,13 +225,23 @@ class TestClientAPIAndAssistBridge(unittest.TestCase):
         if "homeassistant" not in sys.modules:
             ha_pkg = types.ModuleType("homeassistant")
             ha_comp = types.ModuleType("homeassistant.components")
+            ha_da = types.ModuleType("homeassistant.components.device_automation")
+            ha_da.DEVICE_TRIGGER_BASE_SCHEMA = types.SimpleNamespace(extend=lambda s: s)
             ha_pn = types.ModuleType("homeassistant.components.persistent_notification")
             ha_pn.async_create = lambda *a, **kw: None
+            ha_const = types.ModuleType("homeassistant.const")
+            ha_const.CONF_DEVICE_ID = "device_id"
+            ha_const.CONF_DOMAIN = "domain"
+            ha_const.CONF_PLATFORM = "platform"
+            ha_const.CONF_TYPE = "type"
             ha_core = types.ModuleType("homeassistant.core")
+            ha_core.CALLBACK_TYPE = object
+            ha_core.Event = object
             ha_core.HomeAssistant = object
             ha_core.ServiceCall = object
             ha_core.ServiceResponse = object
             ha_core.SupportsResponse = types.SimpleNamespace(OPTIONAL="optional")
+            ha_core.callback = lambda fn: fn
             ha_exc = types.ModuleType("homeassistant.exceptions")
             ha_exc.HomeAssistantError = Exception
             ha_exc.ServiceValidationError = Exception
@@ -220,16 +250,28 @@ class TestClientAPIAndAssistBridge(unittest.TestCase):
             ha_cv.string = str
             ha_cv.boolean = bool
             ha_cv.ensure_list = list
+            ha_dr = types.ModuleType("homeassistant.helpers.device_registry")
+            ha_dr.async_get = lambda _hass: None
+            ha_trigger = types.ModuleType("homeassistant.helpers.trigger")
+            ha_trigger.TriggerActionType = object
+            ha_trigger.TriggerInfo = dict
+            ha_typing = types.ModuleType("homeassistant.helpers.typing")
+            ha_typing.ConfigType = dict
             ha_pkg.__path__ = []
             ha_comp.__path__ = []
             ha_helpers.__path__ = []
             sys.modules["homeassistant"] = ha_pkg
             sys.modules["homeassistant.components"] = ha_comp
+            sys.modules["homeassistant.components.device_automation"] = ha_da
             sys.modules["homeassistant.components.persistent_notification"] = ha_pn
+            sys.modules["homeassistant.const"] = ha_const
             sys.modules["homeassistant.core"] = ha_core
             sys.modules["homeassistant.exceptions"] = ha_exc
             sys.modules["homeassistant.helpers"] = ha_helpers
             sys.modules["homeassistant.helpers.config_validation"] = ha_cv
+            sys.modules["homeassistant.helpers.device_registry"] = ha_dr
+            sys.modules["homeassistant.helpers.trigger"] = ha_trigger
+            sys.modules["homeassistant.helpers.typing"] = ha_typing
 
         # Provide minimal coordinator stub before importing services.py
         if "whatsapp_studio.coordinator" not in sys.modules:
@@ -238,6 +280,7 @@ class TestClientAPIAndAssistBridge(unittest.TestCase):
             sys.modules["whatsapp_studio.coordinator"] = fake_coord
 
         cls.services = _load_module("whatsapp_studio.services", COMP_DIR / "services.py")
+        cls.device_trigger = _load_module("whatsapp_studio.device_trigger", COMP_DIR / "device_trigger.py")
 
     def test_normalize_urls_and_account_headers(self) -> None:
         self.assertEqual(
@@ -415,6 +458,26 @@ class TestClientAPIAndAssistBridge(unittest.TestCase):
         self.assertEqual(len(sent_replies), 1)
         self.assertIn("v2.1.0", sent_replies[0]["message"])
         self.assertEqual(sent_replies[0]["reply_to"], "MSG_ADMIN_1")
+
+    def test_bridge_url_defaults_and_device_trigger_filters(self) -> None:
+        self.assertEqual(self.const.DEFAULT_BRIDGE_URL, "http://53921abc-whatsapp-bridge:8765")
+        self.assertIn("http://53921abc-whatsapp-bridge:8765", self.const.BRIDGE_URL_CANDIDATES)
+        self.assertIn("http://local-whatsapp-bridge:8765", self.const.BRIDGE_URL_CANDIDATES)
+
+        # equals_text: exact case-insensitive match only
+        self.assertTrue(self.device_trigger._matches_message({"body": "  Status "}, {"equals_text": "status"}))
+        self.assertFalse(self.device_trigger._matches_message({"body": "System status now"}, {"equals_text": "status"}))
+
+        # from_group_id: matches both bare numeric ID and @g.us
+        msg_grp = {"group_id": "120363012345678901@g.us", "from": "120363012345678901@g.us", "body": "Dinner"}
+        self.assertTrue(self.device_trigger._matches_message(msg_grp, {"from_group_id": "120363012345678901"}))
+        self.assertTrue(self.device_trigger._matches_message(msg_grp, {"from_group_id": "120363012345678901@g.us"}))
+        self.assertFalse(self.device_trigger._matches_message(msg_grp, {"from_group_id": "999999999999999999"}))
+
+        # multi-account config_entry_id scoping
+        self.assertTrue(self.device_trigger.matches_config_entry({"config_entry_id": "entry_work"}, {"entry_work"}))
+        self.assertFalse(self.device_trigger.matches_config_entry({"config_entry_id": "entry_home"}, {"entry_work"}))
+        self.assertTrue(self.device_trigger.matches_config_entry({"config_entry_id": "entry_home"}, set()))
 
 
 if __name__ == "__main__":

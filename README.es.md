@@ -33,9 +33,9 @@
 
 ---
 
-## WhatsApp Web a Pantalla Completa dentro de Home Assistant (`v2.2.1`)
+## WhatsApp Web a Pantalla Completa dentro de Home Assistant (`v2.2.2`)
 
-Convertí cualquier dashboard de Home Assistant en una interfaz **WhatsApp Web** en vivo (`custom:whatsapp-studio-chat-card`) — **incluida automáticamente en la integración HACS**, sin instalar recursos frontend aparte:
+Convertí cualquier vista de Home Assistant — o usá directamente la pestaña **💬 Chats** incluida en el panel Ingress de la propia App — en una interfaz **WhatsApp Web** en vivo (`custom:whatsapp-studio-chat-card` incluida automáticamente en la integración Marketplace/HACS, o standalone dentro de la App):
 
 <div align="center">
   <img src="docs/screenshot-ha-whatsapp-card.png" alt="Tarjeta WhatsApp Web Full-Screen dentro de Home Assistant" width="100%" />
@@ -84,7 +84,7 @@ La mayoría de los puentes autoalojados dependen de **Chromium headless** o moto
 | [**Tarjeta WhatsApp Full-Screen**](docs/WHATSAPP_DASHBOARD.md) | YAML completo de vista `type: panel`, opciones de la tarjeta, temas y solución de errores |
 | [**Ejemplos de Automatización**](docs/EXAMPLES.md) | Alertas temporales de cámaras, envío multi-destinatario, encuestas accionables, Assist y comandos `!wa-*` |
 | [**Guía Docker Standalone**](docs/DOCKER_STANDALONE.md) | [`docker-compose.yml`](docker-compose.yml) y referencia completa de variables `WA_*` para HA Container/Core |
-| [**Changelog y Novedades**](whatsapp_bridge/CHANGELOG.md) | Historial de versiones (`v2.2.1`) y detalles técnicos del add-on |
+| [**Changelog y Novedades**](whatsapp_bridge/CHANGELOG.md) | Historial de versiones (`v2.2.2`) y detalles técnicos del add-on |
 
 ---
 
@@ -98,7 +98,7 @@ Abrí la interfaz web Studio y vinculá tu WhatsApp por **código QR** o **códi
 
 ### Paso 2 — Instalá la Integración Nativa en HACS
 1. Pulsá **Open HACS Repository** arriba (o agregá `https://github.com/dariogemi/ha-whatsapp-bridge-app` como repositorio personalizado categoría **Integración** en HACS) y descargá **WhatsApp Bridge Studio**.
-2. **Reiniciá Home Assistant** una vez y luego entrá a **Ajustes → Dispositivos y servicios → Añadir integración → WhatsApp Bridge Studio** (`http://local-whatsapp-bridge:8765` o la URL de tu servidor Docker).
+2. **Reiniciá Home Assistant** una vez y luego entrá a **Ajustes → Dispositivos y servicios → Añadir integración → WhatsApp Bridge Studio** — el asistente auto-detecta la App instalada (`http://53921abc-whatsapp-bridge:8765` / `http://local-whatsapp-bridge:8765`).
 3. *(Opcional)* Agregá más instancias con distintos `account_id` (`work`, `alertas`, etc.) para usar múltiples cuentas.
 
 ### Paso 3 — Creá tu Dashboard WhatsApp Full-Screen
@@ -157,7 +157,7 @@ Importá cualquiera de estas automatizaciones directo en tu Home Assistant:
 ---
 
 <details>
-<summary><strong>Avanzado: Referencia API REST, WebSocket y <code>rest_command</code> YAML (v2.2.1)</strong></summary>
+<summary><strong>Avanzado: Referencia API REST, WebSocket y <code>rest_command</code> YAML (v2.2.2)</strong></summary>
 
 > Especificación OpenAPI 3.0.3 interactiva disponible en `GET /api/openapi.json` y dentro de la pestaña **Configuración & API**.
 

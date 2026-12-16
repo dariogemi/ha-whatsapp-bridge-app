@@ -549,4 +549,16 @@ func TestMetaStoreChatsMessagesAndMediaEndpoints(t *testing.T) {
 	if err != nil || len(rawDec) == 0 || decMime != "image/png" {
 		t.Fatalf("decodeBase64Media failed: len=%d mime=%s err=%v", len(rawDec), decMime, err)
 	}
+
+	// 5. Ingress root UI includes built-in Chats tab and /health remains public
+	wUI := httptest.NewRecorder()
+	handler.ServeHTTP(wUI, httptest.NewRequest(http.MethodGet, "/", nil))
+	if wUI.Code != http.StatusOK || !strings.Contains(wUI.Body.String(), `id="tab-chats"`) {
+		t.Fatalf("expected embedded UI with tab-chats, got status %d", wUI.Code)
+	}
+	wHealth := httptest.NewRecorder()
+	handler.ServeHTTP(wHealth, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if wHealth.Code != http.StatusOK {
+		t.Fatalf("expected /health 200 without auth, got %d", wHealth.Code)
+	}
 }

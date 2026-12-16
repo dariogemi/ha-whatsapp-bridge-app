@@ -2,7 +2,12 @@
 
 DOMAIN = "whatsapp_studio"
 DEFAULT_NAME = "WhatsApp Bridge Studio"
-DEFAULT_BRIDGE_URL = "http://local-whatsapp-bridge:8765"
+DEFAULT_BRIDGE_URL = "http://53921abc-whatsapp-bridge:8765"
+BRIDGE_URL_CANDIDATES: tuple[str, ...] = (
+    "http://53921abc-whatsapp-bridge:8765",
+    "http://local-whatsapp-bridge:8765",
+    "http://127.0.0.1:8765",
+)
 
 CONF_BRIDGE_URL = "bridge_url"
 CONF_API_KEY = "api_key"
@@ -37,7 +42,7 @@ EVENT_POLL_VOTE_RECEIVED = "whatsapp_studio_poll_vote_received"
 EVENT_REACTION_RECEIVED = "whatsapp_studio_reaction_received"
 EVENT_GROUPS_RECEIVED = "whatsapp_studio_groups_received"
 
-CARD_VERSION = "2.2.1"
+CARD_VERSION = "2.2.2"
 FRONTEND_STATIC_URL = "/whatsapp_studio_static"
 
 ISSUE_AUTH_FAILED = "auth_failed"

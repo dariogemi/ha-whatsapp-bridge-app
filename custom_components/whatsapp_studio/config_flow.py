@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+import aiohttp
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
@@ -18,6 +19,7 @@ from .const import (
     ASSIST_REPLY_ALWAYS,
     ASSIST_REPLY_NEVER,
     ASSIST_REPLY_ON_VOICE,
+    BRIDGE_URL_CANDIDATES,
     CONF_ACCOUNT_ID,
     CONF_ADMIN_ALERTS_ENABLED,
     CONF_ADMIN_COMMANDS_ENABLED,
@@ -41,6 +43,52 @@ from .const import (
     TARGET_TYPE_GROUP_ID,
     TARGET_TYPE_NUMBER,
 )
+
+
+async def async_discover_bridge_url(hass: HomeAssistant) -> str | None:
+    """Auto-detect an installed WhatsApp Bridge Studio App or local gateway."""
+    candidates: list[str] = []
+
+    def _add_candidate(url: str) -> None:
+        clean = url.strip().rstrip("/")
+        if clean and clean not in candidates:
+            candidates.append(clean)
+
+    try:
+        from homeassistant.components import hassio
+
+        if getattr(hassio, "is_hassio", lambda _h: False)(hass):
+            get_addons = getattr(hassio, "async_get_addons_info", None)
+            if get_addons is not None:
+                addons = await get_addons(hass)
+                items = addons.values() if isinstance(addons, dict) else addons
+                for addon in items or ():
+                    if not isinstance(addon, dict):
+                        continue
+                    slug = str(addon.get("slug") or "")
+                    if slug == "whatsapp_bridge" or slug.endswith("_whatsapp_bridge"):
+                        _add_candidate(f"http://{slug.replace('_', '-')}:8765")
+    except Exception:
+        pass
+
+    for url in BRIDGE_URL_CANDIDATES:
+        _add_candidate(url)
+
+    session = aiohttp_client.async_get_clientsession(hass)
+    timeout = aiohttp.ClientTimeout(total=1.8)
+    for url in candidates:
+        try:
+            async with session.get(f"{url}/health", timeout=timeout) as resp:
+                if resp.status != 200:
+                    continue
+                payload = await resp.json(content_type=None)
+                if isinstance(payload, dict) and (
+                    payload.get("ok") is True or "version" in payload or "service" in payload
+                ):
+                    return url
+        except Exception:
+            continue
+    return None
 
 
 class WhatsAppStudioConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -90,13 +138,23 @@ class WhatsAppStudioConfigFlow(ConfigFlow, domain=DOMAIN):
                     options={CONF_TARGETS: [], CONF_MAP_POLL_ACTIONS: bool(user_input.get(CONF_MAP_POLL_ACTIONS, True))},
                 )
 
+            suggested_name = user_input.get(CONF_NAME, DEFAULT_NAME)
+            suggested_url = user_input.get(CONF_BRIDGE_URL, DEFAULT_BRIDGE_URL)
+            suggested_account = user_input.get(CONF_ACCOUNT_ID, DEFAULT_ACCOUNT_ID)
+            suggested_map_polls = bool(user_input.get(CONF_MAP_POLL_ACTIONS, True))
+        else:
+            suggested_name = DEFAULT_NAME
+            suggested_url = await async_discover_bridge_url(self.hass) or DEFAULT_BRIDGE_URL
+            suggested_account = DEFAULT_ACCOUNT_ID
+            suggested_map_polls = True
+
         schema = vol.Schema(
             {
-                vol.Required(CONF_NAME, default=DEFAULT_NAME): str,
-                vol.Required(CONF_BRIDGE_URL, default=DEFAULT_BRIDGE_URL): str,
-                vol.Optional(CONF_ACCOUNT_ID, default=DEFAULT_ACCOUNT_ID): str,
+                vol.Required(CONF_NAME, default=suggested_name): str,
+                vol.Required(CONF_BRIDGE_URL, default=suggested_url): str,
+                vol.Optional(CONF_ACCOUNT_ID, default=suggested_account): str,
                 vol.Optional(CONF_API_KEY, default=""): str,
-                vol.Optional(CONF_MAP_POLL_ACTIONS, default=True): bool,
+                vol.Optional(CONF_MAP_POLL_ACTIONS, default=suggested_map_polls): bool,
             }
         )
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
