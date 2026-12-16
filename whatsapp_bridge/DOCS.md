@@ -6,7 +6,7 @@
     Powered by native Go (<code>whatsmeow</code>) · ~30 MB RAM · Zero Chromium · Zero Cloud Fees
   </p>
   <p>
-    <img src="https://img.shields.io/badge/Bridge%20&%20HACS-2.2.0-gold.svg" alt="Version 2.2.0" />
+    <img src="https://img.shields.io/badge/Bridge%20&%20HACS-2.2.1-gold.svg" alt="Version 2.2.1" />
     <img src="https://img.shields.io/badge/RAM-~30%20MB-34d399.svg" alt="~30 MB RAM" />
     <img src="https://img.shields.io/badge/Arch-aarch64%20%7C%20amd64%20%7C%20armv7-blue.svg" alt="Architectures" />
     <img src="https://img.shields.io/badge/Home%20Assistant-Ingress%20Ready-41BDF5.svg" alt="Ingress Ready" />
@@ -91,7 +91,12 @@ Install the companion **`whatsapp_studio`** custom integration via HACS to get n
 
 Use **Configure** on the integration entry anytime to add saved contacts or groups as native `notify` entities, enable the **1-Click Home Assistant Assist Bridge** (answer authorized text and voice notes via STT → Assist → TTS), or call actions directly in Automations (`whatsapp_studio.send_message`, `whatsapp_studio.send_poll`, `whatsapp_studio.send_event`, `whatsapp_studio.send_broadcast`, `whatsapp_studio.react`, `whatsapp_studio.edit_message`, `whatsapp_studio.get_groups`, and more).
 
-### Official Blueprints, Multi-Account & Standalone Docker (`v2.1.0`)
+<div align="center">
+  <img src="https://raw.githubusercontent.com/dariogemi/ha-whatsapp-bridge-app/main/docs/screenshot-ha-whatsapp-card.png" alt="WhatsApp Web Full-Screen Card in Home Assistant" width="100%" />
+</div>
+
+### Official Blueprints, Full-Screen Card & Standalone Docker (`v2.2.1`)
+- **Full-Screen WhatsApp Web Card (`custom:whatsapp-studio-chat-card`):** Bundled automatically inside the HACS integration — adapts below Home Assistant's top header and right of the sidebar ([Dashboard Guide](https://github.com/dariogemi/ha-whatsapp-bridge-app/blob/main/docs/WHATSAPP_DASHBOARD.md)).
 - **Multi-Account in One Add-on (~35 MB total RAM):** Click **+ Nueva Cuenta** in the Studio Web UI to link additional WhatsApp numbers cleanly inside the same container (`X-Account-ID` / `?account_id=<id>`), then add extra entries in Home Assistant targeting each `account_id`.
 - **Docker Standalone Ready (`WA_*` env vars):** Run outside HA OS / Supervisor using [`docker-compose.yml`](https://github.com/dariogemi/ha-whatsapp-bridge-app/blob/main/docker-compose.yml) and [Standalone Guide](https://github.com/dariogemi/ha-whatsapp-bridge-app/blob/main/docs/DOCKER_STANDALONE.md).
 - **Disappearing Messages, Switches & Admin Tools:** Add `expiration` (seconds) to alerts, toggle Assist/Admin Alerts from native `switch` entities, use `!wa-status` / `!wa-diagnose` / `!wa-logs` from authorized admin numbers, and inspect matching groups via `create_notification: true`.
@@ -295,7 +300,7 @@ action:
 ---
 
 <details>
-<summary><strong>Developer Reference — Complete HTTP & WebSocket API (v1.1.1)</strong></summary>
+<summary><strong>Developer Reference — Complete HTTP & WebSocket API (v2.2.1)</strong></summary>
 
 ### HTTP Endpoints
 | Method | Endpoint | Purpose |

@@ -2,57 +2,64 @@
   <img src="docs/hero-banner.png" alt="WhatsApp Bridge Studio" width="100%" />
   <h1>WhatsApp Bridge Studio</h1>
   <p>
-    <strong>Puente bidireccional privado y ultraligero de WhatsApp para Home Assistant (~30 MB RAM)</strong><br />
-    Compilado nativamente en Go (<code>whatsmeow</code>) para <strong>Home Assistant Apps / Add-ons</strong> (Raspberry Pi <code>aarch64</code> / <code>armv7</code> y <code>amd64</code>) y <strong>Windows System Tray</strong>
+    <strong>La Suite Nativa en Go de WhatsApp para Home Assistant (~30 MB RAM)</strong><br />
+    Tarjeta WhatsApp Web Full-Screen · Multi-Cuenta en 1 Contenedor · Puente 1-Clic con Assist (Voz y Texto) · Sin Costos Cloud
+  </p>
+  <p>
+    <a href="https://github.com/dariogemi/ha-whatsapp-bridge-app/releases/latest">
+      <img src="https://img.shields.io/github/v/release/dariogemi/ha-whatsapp-bridge-app?style=for-the-badge&color=d4af37&label=Versi%C3%B3n" alt="Última Versión" />
+    </a>
+    <a href="https://github.com/dariogemi/ha-whatsapp-bridge-app/actions/workflows/validate.yaml">
+      <img src="https://img.shields.io/github/actions/workflow/status/dariogemi/ha-whatsapp-bridge-app/validate.yaml?style=for-the-badge&label=Hassfest%20%26%20HACS" alt="Estado CI" />
+    </a>
+    <img src="https://img.shields.io/badge/RAM-~30%20MB-34d399?style=for-the-badge" alt="~30 MB RAM" />
+    <img src="https://img.shields.io/badge/Arch-aarch64%20%7C%20amd64%20%7C%20armv7-38bdf8?style=for-the-badge" alt="Arquitecturas" />
+    <img src="https://img.shields.io/badge/i18n-EN%20%7C%20ES%20%7C%20DE-a78bfa?style=for-the-badge" alt="Idiomas EN ES DE" />
+    <img src="https://img.shields.io/badge/License-MIT-gold?style=for-the-badge" alt="Licencia MIT" />
   </p>
   <p>
     <a href="https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fdariogemi%2Fha-whatsapp-bridge-app">
-      <img src="https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg" alt="Abrir tu instancia de Home Assistant y añadir el repositorio automáticamente." />
+      <img src="https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg" alt="Añadir repositorio de Add-ons a Home Assistant" />
+    </a>
+    &nbsp;
+    <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=dariogemi&repository=ha-whatsapp-bridge-app&category=integration">
+      <img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Abrir repositorio en HACS" />
     </a>
   </p>
   <p>
-    <img src="https://img.shields.io/badge/Versión-2.2.0-gold.svg" alt="Versión 2.2.0" />
-    <img src="https://img.shields.io/badge/RAM-~30%20MB-34d399.svg" alt="~30 MB RAM" />
-    <img src="https://img.shields.io/badge/Arch-aarch64%20%7C%20amd64%20%7C%20armv7-blue.svg" alt="Arquitecturas" />
-    <img src="https://img.shields.io/badge/Go-whatsmeow-00ADD8.svg" alt="Go whatsmeow" />
-    <img src="https://img.shields.io/badge/Home%20Assistant-Ingress%20Ready-41BDF5.svg" alt="Home Assistant Ingress" />
-    <img src="https://img.shields.io/badge/License-MIT-gold.svg" alt="MIT License" />
-  </p>
-  <p>
-    <a href="README.md">English</a> · <strong>Español</strong> · <a href="whatsapp_bridge/CHANGELOG.md">Changelog</a>
+    <a href="README.md">English</a> · <strong>Español</strong> · <a href="docs/WHATSAPP_DASHBOARD.md">Tarjeta Full-Screen</a> · <a href="docs/EXAMPLES.md">Ejemplos</a> · <a href="docs/DOCKER_STANDALONE.md">Docker</a> · <a href="whatsapp_bridge/CHANGELOG.md">Changelog</a>
   </p>
 </div>
 
 ---
 
-## ¿Qué podés automatizar?
+## WhatsApp Web a Pantalla Completa dentro de Home Assistant (`v2.2.1`)
 
-Convertí WhatsApp en un canal de doble vía privado y sin costos por mensaje para tu hogar inteligente:
+Convertí cualquier dashboard de Home Assistant en una interfaz **WhatsApp Web** en vivo (`custom:whatsapp-studio-chat-card`) — **incluida automáticamente en la integración HACS**, sin instalar recursos frontend aparte:
 
-- **Alertas con Foto y Video de Cámaras** — Enviá capturas instantáneas de timbre o detección de personas directo desde tus automatizaciones.
-- **Encuestas Interactivas de Seguridad** — Preguntá *"Movimiento en la entrada — ¿qué hacemos?"* (`POST /api/poll`) y dispará acciones en HA según lo que vote la familia (`action_ids`).
-- **Grupos Familiares, Canales y `@Menciones`** — Copiá el ID de cualquier grupo o canal en 1 clic desde el explorador integrado, mencioná personas o actualizá el nombre y foto del grupo.
-- **Eventos de Calendario, GPS, Temporales y PDFs** — Enviá recordatorios agendables en WhatsApp, ubicaciones, vCards, informes PDF, fotos *ver una vez* (`view_once`), mensajes temporales (`expiration`), presencia (`recording`/`composing`) y notas de voz Ogg Opus.
-- **Multi-Cuenta Nativa (~35 MB RAM totales)** — Ejecutá múltiples números de WhatsApp dentro del mismo add-on (`+ Nueva Cuenta` en la UI, cabecera `X-Account-ID`, sesiones separadas) sin contenedores extra ni licencias pagas.
-- **Puente 1-Clic con HA Assist (Texto y Notas de Voz)** — Habilitá números autorizados desde Opciones en HACS (o desde la entidad `switch`) para hablar con Assist usando `stt` → `conversation.process` → respuesta por texto o nota de voz Opus (mostrando *grabando audio...*) vía `tts`.
-- **Docker Standalone y Control Admin** — Ejecutá fuera de HA OS con [`docker-compose.yml`](docker-compose.yml) y variables `WA_*` ([Guía Standalone](docs/DOCKER_STANDALONE.md)), recibí alertas proactivas de arranque/reconexión y usá `!wa-status` / `!wa-diagnose` / `!wa-logs` desde números admin autorizados.
-- **Tarjeta WhatsApp Web Full-Screen en Home Assistant (`v2.2.0`)** — Agregá `custom:whatsapp-studio-chat-card` a cualquier dashboard para tener una interfaz fiel a WhatsApp Web (multi-cuenta, fotos y audios inline, grabación de notas de voz desde el navegador, reacciones y encuestas) adaptada al 100% debajo del menú superior y a la derecha de la barra lateral ([Guía del Dashboard](docs/WHATSAPP_DASHBOARD.md)).
-- **Blueprints Oficiales, OpenAPI 3.0 e i18n EN/ES/DE** — Importá 3 automatizaciones listas desde `blueprints/automation/whatsapp_studio/`, consultá [`docs/EXAMPLES.md`](docs/EXAMPLES.md) y explorá `GET /api/openapi.json` directo en el panel.
-- **Automatizaciones en Tiempo Real** — Escuchá mensajes entrantes, votos de encuestas y reacciones por WebSocket (`/api/ws`) o webhook firmado con HMAC, con resolución LID → teléfono y listas blancas.
+<div align="center">
+  <img src="docs/screenshot-ha-whatsapp-card.png" alt="Tarjeta WhatsApp Web Full-Screen dentro de Home Assistant" width="100%" />
+</div>
+
+- **Ajuste exacto al viewport:** Se expande por debajo de la barra superior y a la derecha del menú lateral de Home Assistant (adaptándose en tiempo real al colapsar la barra lateral, abrir desde móvil o entrar en modo Edición).
+- **Multi-Cuenta y Sincronización en Vivo:** Cambiá de número desde la cabecera, mirá capturas de cámaras inline, reproducí notas de voz, grabá audios desde el micrófono del navegador, reaccioná con emojis y enviá encuestas — todo por proxy seguro WebSocket de HA (funciona remoto vía Nabu Casa sin exponer tu `api_key`).
 
 ---
 
-## ¿Por qué Go (~30 MB RAM) en vez de Chromium?
+## ¿Por qué elegir WhatsApp Bridge Studio?
 
-La mayoría de los puentes autoalojados ejecutan **WhatsApp Web dentro de Chromium / Puppeteer**, consumiendo entre 500 MB y 1,5 GB de RAM en una Raspberry Pi. **WhatsApp Bridge Studio** corre en un único binario nativo en Go (~30 MB de RAM):
+La mayoría de los puentes autoalojados dependen de **Chromium headless** o motores pesados en **Node.js/Baileys**. **WhatsApp Bridge Studio** corre en un único binario nativo en Go (`whatsmeow`) acompañado por una integración HACS completa en el mismo repositorio:
 
-| Característica | WhatsApp Bridge Studio | Puentes con Chromium / Puppeteer |
-| :--- | :---: | :---: |
-| **Consumo de Memoria** | **~30 MB RAM** | 500 MB – 1,5 GB RAM |
-| **Raspberry Pi 3/4/5 (`aarch64`/`armv7`)** | Arranque instantáneo, CPU mínima | Uso intenso de swap / cierres |
-| **Vinculación del Teléfono** | **Código QR + Código de 8 Dígitos** | Solo código QR |
-| **Panel Studio por Ingress** | Panel completo de 5 pestañas | Logs básicos o sin UI |
-| **Encuestas, Eventos, Reacciones, Editar** | Incluido de fábrica | Requiere scripts externos |
+| Característica | WhatsApp Bridge Studio | Puentes Node.js / Baileys | Puentes Chromium / Puppeteer |
+| :--- | :---: | :---: | :---: |
+| **Consumo de Memoria** | **~30–35 MB RAM** | ~150–300+ MB RAM | 500 MB – 1,5 GB RAM |
+| **Multi-Cuenta en 1 Contenedor** | **Nativa (`+ Nueva Cuenta` UI)** | Contenedores separados | Contenedores separados |
+| **Tarjeta WhatsApp Web Full-Screen** | **Incluida (`whatsapp-studio-chat-card`)** | No incluida | Sin tarjeta HA |
+| **HA Assist 1-Clic (Texto y Voz)** | **Nativo (`STT` → `Assist` → `TTS Opus`)** | Requiere YAML manual | No incluido |
+| **Compatibilidad de HA** | **HA `>= 2024.6.0`** | Suele exigir versiones muy recientes | Variable |
+| **Vinculación del Teléfono** | **QR + Código de 8 Dígitos** | QR / Pairing | Solo QR |
+| **Encuestas, Calendario, vCard, `expiration`** | **Todo incluido + OpenAPI 3.0** | Parcial | Scripts externos |
+| **HA OS + Docker Standalone** | **Ambos (con variables `WA_*`)** | Ambos | Pesado en Pi |
 
 <div align="center">
   <img src="docs/architecture-flow.png" alt="Arquitectura WhatsApp Bridge Studio" width="100%" />
@@ -60,180 +67,80 @@ La mayoría de los puentes autoalojados ejecutan **WhatsApp Web dentro de Chromi
 
 ---
 
-## Instalación en Home Assistant
+## Todo Incluido de Fábrica
 
-### Opción 1 — Instalación en 1 clic (Recomendada)
-
-[![Open your Home Assistant instance and show the add add-on repository dialog with a specific repository URL pre-filled.](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fdariogemi%2Fha-whatsapp-bridge-app)
-
-### Opción 2 — Repositorio manual
-
-1. En Home Assistant ve a **Ajustes → Apps → App Store** (o **Complementos → Tienda**).
-2. Pulsa **⋮** (arriba a la derecha) → **Repositorios** y pegá:
-   ```text
-   https://github.com/dariogemi/ha-whatsapp-bridge-app
-   ```
-3. Pulsa **Añadir**, buscá actualizaciones, instalá **WhatsApp Bridge Studio**, ajustá las opciones e **Iniciá**.
-
-### Paso 2 — Integración Nativa HACS (Cero YAML, Recomendado)
-
-1. Abrí **HACS → Integraciones → ⋮ → Repositorios personalizados**.
-2. Pegá `https://github.com/dariogemi/ha-whatsapp-bridge-app` con categoría **Integración**, descargá **WhatsApp Bridge Studio** y reiniciá Home Assistant.
-3. Ve a **Ajustes → Dispositivos y servicios → Añadir integración → WhatsApp Bridge Studio** y conectá a `http://local-whatsapp-bridge:8765` (o el Hostname/IP de tu add-on + `api_key` opcional).
-4. Usá directamente desde la interfaz las acciones `whatsapp_studio.*` (incluyendo envío multi-destinatario, temporizador `expiration` y tabla de grupos en notificaciones), entidades `notify` por contacto/grupo, switches para Assist y Alertas Admin, sensores con atributos del último evento, botones de sesión/diagnóstico y triggers nativos (`message_received`, `poll_vote_received`, `reaction_received`).
-
-### Opción 3 — Docker Standalone (HA Container / Core)
-
-Consultá [`docs/DOCKER_STANDALONE.md`](docs/DOCKER_STANDALONE.md) y [`docker-compose.yml`](docker-compose.yml) para correr el puente Go en cualquier servidor Docker usando variables `WA_*`. Más recetas en [`docs/EXAMPLES.md`](docs/EXAMPLES.md).
+- **Integración HACS Cero-YAML (`custom_components/whatsapp_studio`):** 13 acciones `whatsapp_studio.*` guiadas en la UI (incluyendo envío multi-destinatario en `send_message` y mensajes temporales `expiration`), entidades `notify` por chat/grupo, `switch` para Assist y Alertas Admin, botones de reconexión y **Cerrar Sesión / Nuevo QR**, sensores con atributos del último mensaje, **Device Triggers** y **HA Repairs**.
+- **Puente 1-Clic con HA Assist (Texto y Notas de Voz):** Autorizá números en Opciones para hablar con Assist mediante `stt` → `conversation.process` → respuesta en texto o **nota de voz Opus** (mostrando presencia *grabando audio...*).
+- **Alertas Proactivas y Comandos de Admin:** Avisos opcionales al iniciar HA o reconectar tras caída + comandos autorizados (`!wa-status`, `!wa-diagnose`, `!wa-logs`, `!wa-reconnect`, `!wa-help`).
+- **Descubrimiento de Grupos y Canales:** Copiá IDs en 1 clic desde el panel Studio o ejecutá `whatsapp_studio.get_groups` con `create_notification: true` para ver una tabla Markdown en tus notificaciones de HA.
+- **Idiomas Nativos EN / ES / DE:** Traducción completa en inglés, español y alemán.
 
 ---
 
-## Recorrido rápido por el Panel Studio (Ingress)
+## Centro de Guías
 
-1. **Vinculá sin necesitar otra cámara:** Abrí la interfaz web desde la barra lateral y escaneá el QR o generá un **código numérico de 8 dígitos** directo desde el celular.
+| Guía | Contenido |
+| :--- | :--- |
+| [**Tarjeta WhatsApp Full-Screen**](docs/WHATSAPP_DASHBOARD.md) | YAML completo de vista `type: panel`, opciones de la tarjeta, temas y solución de errores |
+| [**Ejemplos de Automatización**](docs/EXAMPLES.md) | Alertas temporales de cámaras, envío multi-destinatario, encuestas accionables, Assist y comandos `!wa-*` |
+| [**Guía Docker Standalone**](docs/DOCKER_STANDALONE.md) | [`docker-compose.yml`](docker-compose.yml) y referencia completa de variables `WA_*` para HA Container/Core |
+| [**Changelog y Novedades**](whatsapp_bridge/CHANGELOG.md) | Historial de versiones (`v2.2.1`) y detalles técnicos del add-on |
+
+---
+
+## Inicio Rápido (Cero YAML)
+
+### Paso 1 — Instalá el Puente (Add-on o Docker)
+- **Home Assistant OS / Supervised:** Pulsá **Add Add-on Repository** arriba (o agregá `https://github.com/dariogemi/ha-whatsapp-bridge-app` en **Ajustes → Apps → App Store → Repositorios**), instalá **WhatsApp Bridge Studio** e **Iniciá**.
+- **Docker Standalone (HA Container / Core):** Usá [`docker-compose.yml`](docker-compose.yml) y seguí [`docs/DOCKER_STANDALONE.md`](docs/DOCKER_STANDALONE.md).
+
+Abrí la interfaz web Studio y vinculá tu WhatsApp por **código QR** o **código numérico de 8 dígitos** (sin necesitar otra cámara).
+
+### Paso 2 — Instalá la Integración Nativa en HACS
+1. Pulsá **Open HACS Repository** arriba (o agregá `https://github.com/dariogemi/ha-whatsapp-bridge-app` como repositorio personalizado categoría **Integración** en HACS) y descargá **WhatsApp Bridge Studio**.
+2. **Reiniciá Home Assistant** una vez y luego entrá a **Ajustes → Dispositivos y servicios → Añadir integración → WhatsApp Bridge Studio** (`http://local-whatsapp-bridge:8765` o la URL de tu servidor Docker).
+3. *(Opcional)* Agregá más instancias con distintos `account_id` (`work`, `alertas`, etc.) para usar múltiples cuentas.
+
+### Paso 3 — Creá tu Dashboard WhatsApp Full-Screen
+Creá un dashboard nuevo, editá la vista en modo YAML y pegá la configuración completa de la vista (`type: panel`):
+
+```yaml
+type: panel
+title: Whatsapp
+icon: mdi:whatsapp
+show_icon_and_title: true
+cards:
+  - type: custom:whatsapp-studio-chat-card
+    layout_mode: fullscreen
+    theme: whatsapp_dark
+```
+
+---
+
+## 3 Blueprints Oficiales en 1 Clic
+
+Importá cualquiera de estas automatizaciones directo en tu Home Assistant:
+
+| Blueprint | Qué Hace | Importar en 1 Clic |
+| :--- | :--- | :---: |
+| **Alerta Cámara + Encuesta Accionable** | Envía foto de cámara + encuesta interactiva y ejecuta acciones en HA según lo que vote la familia. | [![Import Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fdariogemi%2Fha-whatsapp-bridge-app%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fwhatsapp_studio%2Fcamera_motion_poll.yaml) |
+| **Resumen Diario del Hogar** | Envía un parte matutino programado con clima y plantillas personalizadas a un contacto o grupo. | [![Import Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fdariogemi%2Fha-whatsapp-bridge-app%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fwhatsapp_studio%2Fdaily_home_digest.yaml) |
+| **Comando por Palabra Clave + Emoji** | Escucha palabras clave de números/grupos autorizados, reacciona con un emoji, ejecuta acciones y responde citando. | [![Import Blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fdariogemi%2Fha-whatsapp-bridge-app%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fwhatsapp_studio%2Fwhatsapp_keyword_action.yaml) |
+
+---
+
+## Recorrido por el Panel Web del Add-on (Ingress)
+
+<details>
+<summary><strong>Ver capturas de Vinculación Dual, Consola Multi-Tipo y Eventos en Vivo</strong></summary>
 
 <div align="center">
   <img src="docs/screenshot-dashboard.png" alt="Panel de Sesión y Vinculación Dual" width="100%" />
-</div>
-
-2. **Probá envíos avanzados sin tocar YAML:** Enviá mensajes, URLs/PDFs, encuestas interactivas con `action_ids` de HA, eventos de calendario, ubicación GPS o reacciones desde **Consola de Pruebas**.
-
-<div align="center">
+  <br /><br />
   <img src="docs/screenshot-console.png" alt="Consola de Pruebas Multi-Tipo" width="100%" />
-</div>
-
-3. **Seguí todo en vivo:** Visualizá mensajes recibidos, votos descifrados y logs del servidor en tiempo real en **Eventos & Logs**.
-
-<div align="center">
+  <br /><br />
   <img src="docs/screenshot-events.png" alt="Eventos en Tiempo Real y Logs" width="100%" />
 </div>
-
----
-
-## Recetas listas para Home Assistant
-
-```yaml
-rest_command:
-  whatsapp_send:
-    url: "http://local-whatsapp-bridge:8765/api/ha-send"
-    method: POST
-    headers:
-      Content-Type: "application/json"
-      # Descomenta si configuras api_key:
-      # X-API-Key: !secret whatsapp_bridge_api_key
-    payload: >
-      {{ {
-        "recipient": recipient | default(""),
-        "group": group | default(""),
-        "group_id": group_id | default(""),
-        "message": message | default(""),
-        "media_url": media_url | default(""),
-        "filename": filename | default(""),
-        "mentions": mentions | default([])
-      } | tojson }}
-    timeout: 60
-
-  whatsapp_poll:
-    url: "http://local-whatsapp-bridge:8765/api/poll"
-    method: POST
-    headers:
-      Content-Type: "application/json"
-    payload: >
-      {{ {
-        "recipient": recipient | default(""),
-        "group_id": group_id | default(""),
-        "question": question,
-        "options": options,
-        "action_ids": action_ids | default([])
-      } | tojson }}
-    timeout: 30
-```
-
-> **Nota:** Revisá el **Nombre de host / Hostname** en la pestaña **Información** del add-on si Supervisor asigna un prefijo al slug (ej. `http://<slug>-whatsapp-bridge:8765/api/ha-send`) o usá `http://homeassistant.local:8765/api/ha-send`.
-
-<details>
-<summary><strong>4 Automatizaciones listas para copiar (Alerta Cámara, Encuesta Alarma, Grupo con @Mención, Evento Calendario)</strong></summary>
-
-### 1. Captura de cámara ante movimiento
-```yaml
-alias: "Alerta: Persona en la entrada por WhatsApp"
-trigger:
-  - platform: state
-    entity_id: binary_sensor.front_door_person
-    to: "on"
-action:
-  - service: camera.snapshot
-    target:
-      entity_id: camera.front_door
-    data:
-      filename: "/config/www/snapshots/front_door.jpg"
-  - service: rest_command.whatsapp_send
-    data:
-      recipient: "15550199999"
-      message: "Se detectó una persona en la entrada."
-      media_url: "http://homeassistant.local:8123/local/snapshots/front_door.jpg"
-      filename: "front_door.jpg"
-```
-
-### 2. Encuesta interactiva de alarma nocturna
-```yaml
-alias: "Seguridad: Encuesta de alarma nocturna"
-trigger:
-  - platform: time
-    at: "23:00:00"
-condition:
-  - condition: state
-    entity_id: alarm_control_panel.home
-    state: "disarmed"
-action:
-  - service: rest_command.whatsapp_poll
-    data:
-      recipient: "15550199999"
-      question: "La alarma sigue desactivada. ¿Activamos modo noche?"
-      options:
-        - "Activar modo noche"
-        - "Recordar en 30 min"
-        - "Dejar desactivada"
-      action_ids:
-        - "ALARM_NIGHT"
-        - "SNOOZE_30"
-        - "IGNORE"
-```
-
-### 3. Aviso al grupo familiar con `@mención`
-```yaml
-alias: "Familia: Portón abierto hace 15 min"
-trigger:
-  - platform: state
-    entity_id: cover.garage_door
-    to: "open"
-    for: "00:15:00"
-action:
-  - service: rest_command.whatsapp_send
-    data:
-      group: "Family Group"
-      message: "¡El portón del garaje lleva 15 minutos abierto!"
-      mentions:
-        - "15550199999"
-```
-
-### 4. Recordatorio como evento de calendario
-```yaml
-rest_command:
-  whatsapp_event:
-    url: "http://local-whatsapp-bridge:8765/api/event"
-    method: POST
-    headers:
-      Content-Type: "application/json"
-    payload: >
-      {{ {
-        "recipient": recipient | default(""),
-        "name": name,
-        "start_time": start_time,
-        "location": location | default(""),
-        "description": description | default("")
-      } | tojson }}
-```
 
 </details>
 
@@ -243,35 +150,56 @@ rest_command:
 
 | Bloque | Opciones clave | Detalles |
 | :--- | :--- | :--- |
-| **Seguridad** | `api_key`, `require_api_key` (`false`) | Validación en tiempo constante en todos los `/api/*`. Ingress (`172.30.32.2`) autorizado automáticamente. Generá claves fuertes con `openssl rand -hex 32`. |
-| **Filtros y Medios** | `incoming_messages_mode`, `allowed_groups`, `allowed_numbers`, `detect_own_messages`, `incoming_log_level`, `media_download_path`, `media_max_mb` (`25`), `media_retention_days` (`14`) | Guardá medios entrantes en `/media/whatsapp` (se rechaza `/config/www` para no exponer archivos privados en `/local/`). |
+| **Seguridad** | `api_key`, `require_api_key` (`false`) | Validación en tiempo constante en `/api/*`. `/health` y `/api/ha-send` siguen abiertos por defecto en LAN confiable; Ingress (`172.30.32.2`) autorizado automáticamente. |
+| **Filtros y Medios** | `incoming_messages_mode`, `allowed_groups`, `allowed_numbers`, `detect_own_messages`, `incoming_log_level`, `media_download_path`, `media_max_mb` (`25`), `media_retention_days` (`14`) | Guardá medios entrantes en `/media/whatsapp` (se bloquea `/config/www` para no exponer archivos privados en `/local/`). |
 | **Webhooks y Anti-Ban** | `webhook_url`, `webhook_secret`, `typing_simulation`, `broadcast_delay_ms` (`1500`) | Firma HMAC `X-WA-Signature: sha256=...`, simulación opcional de *"escribiendo..."* y cola con *jitter* ±40% en difusiones. |
 
 ---
 
 <details>
-<summary><strong>Referencia Técnica Completa — Endpoints HTTP y WebSocket (v1.1.1)</strong></summary>
+<summary><strong>Avanzado: Referencia API REST, WebSocket y <code>rest_command</code> YAML (v2.2.1)</strong></summary>
 
+> Especificación OpenAPI 3.0.3 interactiva disponible en `GET /api/openapi.json` y dentro de la pestaña **Configuración & API**.
+
+### Endpoints HTTP y WebSocket
 | Método | Ruta | Función |
 | :--- | :--- | :--- |
 | `GET` | `/health` | Estado resumido `{ok, bridge, connected, state, jid, version, account_id}`. |
-| `GET` | `/api/ws` | WebSocket autenticado en vivo (`status`, `qr`, `pairing_code`, `message_received`, `poll_vote_received`, `reaction_received`, `broadcast_done`) + RPC. |
+| `GET` | `/api/ws` | WebSocket autenticado en vivo (`status`, `qr`, `pairing_code`, `message_received`, `message_sent`, `poll_vote_received`, `reaction_received`, `broadcast_done`) + RPC. |
+| `GET` / `POST` / `DELETE` | `/api/accounts`, `/api/accounts/{id}` | Gestión multi-cuenta (`X-Account-ID` / `?account_id=`). |
+| `GET` | `/api/chats`, `/api/chats/{jid}/messages` | Lista de chats e historial paginado desde SQLite para la tarjeta WhatsApp Web. |
+| `POST` / `GET` | `/api/chats/{jid}/read`, `/api/media/{message_id}` | Reinicia contador de no leídos y sirve medios entrantes de forma segura. |
 | `GET` / `POST` | `/api/qr.png` / `/api/pair-phone` | Imagen QR PNG o código de vinculación de 8 dígitos (`{"phone": "..."}`). |
 | `GET` / `POST` | `/api/groups`, `/api/group/subject`, `/api/group/picture` | Lista grupos/canales con IDs y rol admin; actualiza asunto o foto. |
-| `POST` | `/api/ha-send` / `/api/send` | Envío rico (`recipient`, `number`, `group`, `group_id`, `mentions`, `reply_to`, `gif_playback`, `view_once`, `typing`). Devuelve `message_id` y `chat_jid`. |
+| `POST` | `/api/ha-send` / `/api/send` | Envío rico (`recipient`, `number`, `group`, `group_id`, `media_url`, `media_path`, `media_base64`, `mentions`, `reply_to`, `gif_playback`, `view_once`, `typing`, `expiration`). |
 | `POST` | `/api/poll` / `/api/event` / `/api/location` / `/api/contact` | Encuestas (con `action_ids`), eventos de calendario, GPS y tarjetas vCard. |
-| `POST` | `/api/react` / `/api/edit` / `/api/revoke` / `/api/mark-read` | Reacciones, edición, borrado para todos y confirmación de lectura usando `message_id`. |
+| `POST` | `/api/react` / `/api/edit` / `/api/revoke` / `/api/mark-read` / `/api/presence` | Reacciones, edición, revocación, lectura y presencia (`composing`, `recording`, `paused`). |
 | `POST` / `GET` | `/api/broadcast`, `/api/jobs` | Difusión en cola con jitter anti-ban (`202 Accepted` + seguimiento por `job_id`). |
-| `GET` / `POST` | `/api/events`, `/api/logs`, `/api/config`, `/api/reconnect`, `/api/logout` | Historial de eventos, logs, configuración y control de sesión. |
+| `GET` / `POST` | `/api/events`, `/api/logs`, `/api/config`, `/api/reconnect`, `/api/logout`, `/api/openapi.json` | Historial de eventos, logs, configuración, control de sesión y spec OpenAPI 3.0.3. |
+
+### Snippet `rest_command` (Opcional)
+```yaml
+rest_command:
+  whatsapp_send:
+    url: "http://local-whatsapp-bridge:8765/api/ha-send"
+    method: POST
+    headers:
+      Content-Type: "application/json"
+    payload: >
+      {{ {
+        "recipient": recipient | default(""),
+        "message": message | default(""),
+        "media_url": media_url | default(""),
+        "expiration": expiration | default(0)
+      } | tojson }}
+    timeout: 60
+```
 
 </details>
 
 ---
 
-## Licencia
+## Licencia y Aviso Legal
 
-- Proyecto de uso personal para domótica y notificaciones autoalojadas. Distribuido bajo [Licencia MIT](LICENSE).
-
-## Aviso legal
-
-Este proyecto no está afiliado, autorizado ni respaldado por WhatsApp ni por sus filiales. WhatsApp y las marcas relacionadas pertenecen a sus respectivos dueños. Usa un cliente no oficial y WhatsApp no permite bots ni clientes no oficiales, por lo que no hay garantía de que tu cuenta no sea bloqueada. Para uso empresarial crítico, usá la [API oficial de WhatsApp Business](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview) o proveedores como Twilio.
+- Distribuido bajo [Licencia MIT](LICENSE).
+- Este proyecto no está afiliado, autorizado ni respaldado por WhatsApp ni por sus filiales. Usa un cliente no oficial (`whatsmeow`) y WhatsApp no permite bots ni clientes no oficiales, por lo que no hay garantía de que tu cuenta no sea bloqueada. Para uso empresarial crítico, usá la [API oficial de WhatsApp Business](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview).

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.1 — Dashboard Card Hardening & Commercial Documentation Polish
+- **Frontend Card Hardening (`whatsapp-studio-chat-card.js`, `__init__.py`):** added idempotent `_async_register_frontend` called in both `async_setup` and `async_setup_entry`, added `getGridOptions()` for Sections view compatibility, and added post-transition viewport re-measurement on sidebar toggle.
+- **Commercial Documentation Overhaul:** added full-screen Home Assistant WhatsApp Web card showcase screenshot, clear `type: panel` View YAML guide (`Configuration error` fix), 1-click My Home Assistant Blueprint/HACS buttons, and 3-way Go vs Node.js vs Chromium comparison.
+
 ## 2.2.0 — Full-Screen WhatsApp Web Dashboard Card & Chat History Engine
 - **Full-Screen Lovelace Card (`custom:whatsapp-studio-chat-card`):** auto-registered by the HACS integration (`StaticPathConfig` + `add_extra_js_url`) with an authentic WhatsApp Web dark/light UI that fills 100% of the viewport below Home Assistant's top header and to the right of the left sidebar (adapting live to sidebar collapse, mobile drawers, and Lovelace Edit Mode).
 - **SQLite Chat & Message Persistence (`meta_store.go`, `chats.go`):** stores up to 5,000 messages per account alongside unread counters, reaction tracking, `GET /api/chats`, `GET /api/chats/{jid}/messages`, `POST /api/chats/{jid}/read`, and authenticated `GET /api/media/{message_id}` streaming.

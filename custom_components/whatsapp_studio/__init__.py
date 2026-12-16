@@ -19,27 +19,37 @@ from .websocket_api import async_register_websocket_api
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
+async def _async_register_frontend(hass: HomeAssistant) -> None:
+    """Register static path and frontend JS card URL once (idempotent)."""
+    domain_data = hass.data.setdefault(DOMAIN, {})
+    if domain_data.get("_frontend_registered"):
+        return
+    frontend_dir = Path(__file__).parent / "frontend"
+    if frontend_dir.is_dir():
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(FRONTEND_STATIC_URL, str(frontend_dir), cache_headers=True)]
+        )
+        frontend.add_extra_js_url(
+            hass,
+            f"{FRONTEND_STATIC_URL}/whatsapp-studio-chat-card.js?v={CARD_VERSION}",
+        )
+        domain_data["_frontend_registered"] = True
+
+
 async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
     """Set up domain-level services, WebSocket API, and Lovelace card static assets."""
     hass.data.setdefault(DOMAIN, {})
     await async_register_services(hass)
     async_register_websocket_api(hass)
-    if not hass.data[DOMAIN].get("_frontend_registered"):
-        frontend_dir = Path(__file__).parent / "frontend"
-        if frontend_dir.is_dir():
-            await hass.http.async_register_static_paths(
-                [StaticPathConfig(FRONTEND_STATIC_URL, str(frontend_dir), cache_headers=True)]
-            )
-            frontend.add_extra_js_url(
-                hass,
-                f"{FRONTEND_STATIC_URL}/whatsapp-studio-chat-card.js?v={CARD_VERSION}",
-            )
-            hass.data[DOMAIN]["_frontend_registered"] = True
+    await _async_register_frontend(hass)
     return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up WhatsApp Bridge Studio from a config entry."""
+    await async_register_services(hass)
+    async_register_websocket_api(hass)
+    await _async_register_frontend(hass)
     coordinator = WhatsAppStudioCoordinator(hass, entry)
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
 
@@ -52,7 +62,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         name=entry.title,
         manufacturer="WhatsApp Bridge Studio",
         model="Go whatsmeow Gateway",
-        sw_version=str(coordinator.status.get("version", "2.2.0")),
+        sw_version=str(coordinator.status.get("version", "2.2.1")),
         configuration_url=coordinator.client.http_base,
     )
 

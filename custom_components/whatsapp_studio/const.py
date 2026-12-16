@@ -37,7 +37,7 @@ EVENT_POLL_VOTE_RECEIVED = "whatsapp_studio_poll_vote_received"
 EVENT_REACTION_RECEIVED = "whatsapp_studio_reaction_received"
 EVENT_GROUPS_RECEIVED = "whatsapp_studio_groups_received"
 
-CARD_VERSION = "2.2.0"
+CARD_VERSION = "2.2.1"
 FRONTEND_STATIC_URL = "/whatsapp_studio_static"
 
 ISSUE_AUTH_FAILED = "auth_failed"

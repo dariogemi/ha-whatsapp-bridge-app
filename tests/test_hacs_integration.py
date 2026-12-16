@@ -92,7 +92,7 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertTrue(data["config_flow"])
         self.assertEqual(data["requirements"], [])
         self.assertEqual(data["iot_class"], "local_push")
-        self.assertEqual(data["version"], "2.2.0")
+        self.assertEqual(data["version"], "2.2.1")
         self.assertIn("messaging_notifications.chat_apps", data.get("categories", []))
         self.assertEqual(data.get("dependencies"), ["frontend", "http", "websocket_api"])
 
@@ -102,6 +102,7 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         src = card_js.read_text(encoding="utf-8")
         self.assertIn("whatsapp-studio-chat-card", src)
         self.assertIn("whatsapp-studio-chat-card-editor", src)
+        self.assertIn("getGridOptions", src)
         self.assertIn("window.customCards", src)
         self.assertIn("is-fullscreen", src)
         if node := shutil.which("node"):

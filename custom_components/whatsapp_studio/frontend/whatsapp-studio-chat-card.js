@@ -1,6 +1,6 @@
-/* WhatsApp Bridge Studio — Full-Screen WhatsApp Web Dashboard Card (v2.2.0) */
+/* WhatsApp Bridge Studio — Full-Screen WhatsApp Web Dashboard Card (v2.2.1) */
 (() => {
-  const CARD_VERSION = "2.2.0";
+  const CARD_VERSION = "2.2.1";
 
   const AVATAR_PALETTE = [
     "#00a884",
@@ -226,12 +226,14 @@
     }
 
     setConfig(config) {
+      const cfg = config && typeof config === "object" ? config : {};
       this._config = {
-        layout_mode: config?.layout_mode || "fullscreen",
-        theme: config?.theme || "whatsapp_dark",
-        config_entry_id: config?.config_entry_id || "",
-        default_chat: config?.default_chat || "",
-        height: config?.height || "660px",
+        ...cfg,
+        layout_mode: cfg.layout_mode || "fullscreen",
+        theme: cfg.theme || "whatsapp_dark",
+        config_entry_id: cfg.config_entry_id || "",
+        default_chat: cfg.default_chat || "",
+        height: cfg.height || "660px",
       };
       if (this._config.config_entry_id) {
         this._selectedEntryId = this._config.config_entry_id;
@@ -244,6 +246,15 @@
         this._syncViewportBounds();
         this._applyTheme();
       }
+    }
+
+    getGridOptions() {
+      return {
+        columns: "full",
+        rows: 10,
+        min_columns: 6,
+        min_rows: 6,
+      };
     }
 
     getCardSize() {
@@ -289,7 +300,11 @@
 
     _attachLayoutObservers() {
       this._cleanupObservers();
-      this._boundResize = () => this._syncViewportBounds();
+      this._boundResize = () => {
+        this._syncViewportBounds();
+        if (this._boundsTimer) clearTimeout(this._boundsTimer);
+        this._boundsTimer = setTimeout(() => this._syncViewportBounds(), 180);
+      };
       window.addEventListener("resize", this._boundResize);
       window.addEventListener("popstate", this._boundResize);
       window.addEventListener("location-changed", this._boundResize);
@@ -299,7 +314,7 @@
         const main = ha?.shadowRoot?.querySelector("home-assistant-main");
         const drawer = main?.shadowRoot?.querySelector("ha-drawer");
         if (main && typeof ResizeObserver !== "undefined") {
-          const ro = new ResizeObserver(() => this._syncViewportBounds());
+          const ro = new ResizeObserver(this._boundResize);
           ro.observe(main);
           const sidebar =
             drawer?.querySelector("ha-sidebar") ||
@@ -308,7 +323,7 @@
           this._observers.push({ disconnect: () => ro.disconnect() });
         }
         if (drawer && typeof MutationObserver !== "undefined") {
-          const mo = new MutationObserver(() => this._syncViewportBounds());
+          const mo = new MutationObserver(this._boundResize);
           mo.observe(drawer, {
             attributes: true,
             attributeFilter: ["expanded", "narrow", "open", "type"],
@@ -316,9 +331,14 @@
           this._observers.push({ disconnect: () => mo.disconnect() });
         }
       } catch (_) {}
+      setTimeout(() => this._syncViewportBounds(), 180);
     }
 
     _cleanupObservers() {
+      if (this._boundsTimer) {
+        clearTimeout(this._boundsTimer);
+        this._boundsTimer = null;
+      }
       if (this._boundResize) {
         window.removeEventListener("resize", this._boundResize);
         window.removeEventListener("popstate", this._boundResize);
