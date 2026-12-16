@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WhatsApp Bridge Studio · Panel de Control v2.3.0</title>
+  <title>WhatsApp Bridge Studio · Panel de Control v2.3.1</title>
   <style>
     :root {
       --bg: #070a13;
@@ -670,7 +670,7 @@
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-12.5 7.5L3 20.5l1.6-5.2A8.5 8.5 0 1 1 21 11.5z"/></svg>
         </div>
         <div>
-          <h1>WhatsApp Bridge Studio <span style="font-size:0.78rem;color:var(--muted);font-weight:400;" id="verBadge">v2.3.0</span></h1>
+          <h1>WhatsApp Bridge Studio <span style="font-size:0.78rem;color:var(--muted);font-weight:400;" id="verBadge">v2.3.1</span></h1>
           <p id="subInfo">Cargando estado del servicio...</p>
         </div>
       </div>
@@ -1162,6 +1162,33 @@
       return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     }
 
+    function formatChatListTime(ts) {
+      if (!ts) return '';
+      const d = new Date(Number(ts) * 1000);
+      if (Number.isNaN(d.getTime())) return '';
+      const now = new Date();
+      if (
+        d.getFullYear() === now.getFullYear() &&
+        d.getMonth() === now.getMonth() &&
+        d.getDate() === now.getDate()
+      ) {
+        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      }
+      const yest = new Date(now);
+      yest.setDate(now.getDate() - 1);
+      if (
+        d.getFullYear() === yest.getFullYear() &&
+        d.getMonth() === yest.getMonth() &&
+        d.getDate() === yest.getDate()
+      ) {
+        return 'Ayer';
+      }
+      const opts = d.getFullYear() === now.getFullYear()
+        ? { day: '2-digit', month: '2-digit' }
+        : { day: '2-digit', month: '2-digit', year: '2-digit' };
+      return d.toLocaleDateString([], opts);
+    }
+
     function chatInitials(name, jid) {
       const src = (name || jid || 'WA').replace(/@.*/, '').trim();
       const parts = src.split(/\s+/).filter(Boolean);
@@ -1637,6 +1664,15 @@
         }
         return !q || (c.name || '').toLowerCase().includes(q) || (c.chat_jid || '').toLowerCase().includes(q) || (c.last_message || '').toLowerCase().includes(q);
       });
+      items.sort((a, b) => {
+        if (!SHOW_ARCHIVED) {
+          const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+          if (pinDiff !== 0) return pinDiff;
+        }
+        const tsDiff = Number(b.last_ts || 0) - Number(a.last_ts || 0);
+        if (tsDiff !== 0) return tsDiff;
+        return String(a.name || a.chat_jid || '').localeCompare(String(b.name || b.chat_jid || ''));
+      });
       box.innerHTML = '';
 
       if (SHOW_ARCHIVED || (!q && archivedTotal > 0)) {
@@ -1681,7 +1717,7 @@
         nameEl.textContent = c.name || c.chat_jid;
         const timeEl = document.createElement('span');
         timeEl.className = 'wa-chat-time';
-        timeEl.textContent = formatChatTime(c.last_ts);
+        timeEl.textContent = formatChatListTime(c.last_ts);
         top.append(nameEl, timeEl);
 
         const bot = document.createElement('div');

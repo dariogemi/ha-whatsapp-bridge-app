@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.1 — Newest-First Chat Sorting & App + HACS/Marketplace Ecosystem Docs
+- **Newest-First Chat Ordering (`meta_store.go`, `chats.go`, `whatsapp-studio-chat-card.js`, `ui/index.html`):** Normalizes Unix-second timestamps across SQLite and API merging, sorts pinned chats first followed strictly by most-recent activity (`last_ts DESC`) without truncating recent chats before merging, and renders smart WhatsApp date/time labels (`HH:MM`, `Yesterday`/`Ayer`, `DD/MM`, `DD/MM/YY`).
+- **Two-Piece Repository Architecture Highlighted (`DOCS.md`, `README.md`, `README.es.md`):** Clearly documents right at the top that `dariogemi/ha-whatsapp-bridge-app` ships **both** the standalone **Home Assistant App (Add-on / Docker Gateway)** with built-in Ingress `💬 Chats` AND the companion **Marketplace / HACS Integration (`whatsapp_studio`)** for native HA entities, 13 actions, Assist (Voice & Text), Blueprints, and the full-screen Lovelace Card.
+
 ## 2.3.0 — Individual Chats, Contacts, WhatsApp Lists, Pinned & Archived Sync
 - **Full Individual 1:1 Chats & History Sync (`sync.go`, `chats.go`, `inbound.go`):** Handles `events.HistorySync`, `events.Contact`, and `whatsmeow`'s local contact store (`Contacts.GetAllContacts`) + LID-to-PN JID canonicalization so every individual 1:1 chat and contact appears with its real name and recent history (not only groups).
 - **WhatsApp Lists, Pinned, Muted & Archived State (`meta_store.go`, `chats.go`):** Syncs and persists `chat_lists`, `chat_list_members`, `archived`, `pinned`, `pinned_at`, `mute_end_time`, and `marked_unread` via AppState patches (`WAPatchCriticalUnblockLow`, `WAPatchRegularHigh`, `WAPatchRegular`, `WAPatchRegularLow`).

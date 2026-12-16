@@ -94,7 +94,7 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertTrue(data["config_flow"])
         self.assertEqual(data["requirements"], [])
         self.assertEqual(data["iot_class"], "local_push")
-        self.assertEqual(data["version"], "2.3.0")
+        self.assertEqual(data["version"], "2.3.1")
         self.assertIn("messaging_notifications.chat_apps", data.get("categories", []))
         self.assertEqual(data.get("dependencies"), ["frontend", "http", "websocket_api"])
 
@@ -199,6 +199,13 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
             self.assertEqual(doc["blueprint"]["domain"], "automation")
             self.assertIsInstance(doc["blueprint"]["input"], dict)
             self.assertIn("action", doc)
+
+    def test_docs_highlight_both_app_and_hacs_marketplace(self) -> None:
+        for rel in ("README.md", "README.es.md", "whatsapp_bridge/DOCS.md"):
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertIn("HACS", text, f"{rel} should mention HACS")
+            self.assertIn("Marketplace", text, f"{rel} should mention Marketplace")
+            self.assertIn("ha-whatsapp-bridge-app", text, f"{rel} should reference repository")
 
 
 class TestClientAPIAndAssistBridge(unittest.TestCase):

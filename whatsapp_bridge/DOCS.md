@@ -6,7 +6,7 @@
     Powered by native Go (<code>whatsmeow</code>) · ~30 MB RAM · Zero Chromium · Zero Cloud Fees
   </p>
   <p>
-    <img src="https://img.shields.io/badge/Bridge%20&%20HACS-2.3.0-gold.svg" alt="Version 2.3.0" />
+    <img src="https://img.shields.io/badge/Bridge%20&%20HACS-2.3.1-gold.svg" alt="Version 2.3.1" />
     <img src="https://img.shields.io/badge/RAM-~30%20MB-34d399.svg" alt="~30 MB RAM" />
     <img src="https://img.shields.io/badge/Arch-aarch64%20%7C%20amd64%20%7C%20armv7-blue.svg" alt="Architectures" />
     <img src="https://img.shields.io/badge/Home%20Assistant-Ingress%20Ready-41BDF5.svg" alt="Ingress Ready" />
@@ -16,6 +16,19 @@
     <strong>English (Add-on Docs)</strong> · <a href="https://github.com/dariogemi/ha-whatsapp-bridge-app/blob/main/README.es.md">Leer en Español</a> · <a href="https://github.com/dariogemi/ha-whatsapp-bridge-app">GitHub Repository</a>
   </p>
 </div>
+
+---
+
+## Two Complementary Pieces Included in This Repository (App + Marketplace / HACS)
+
+The repository [`dariogemi/ha-whatsapp-bridge-app`](https://github.com/dariogemi/ha-whatsapp-bridge-app) ships **both** parts of the suite in one unified project:
+
+| Component | How to Install | What It Gives You |
+| :--- | :--- | :--- |
+| **1. Home Assistant App (Add-on / Docker Gateway)** | **Settings → Apps → App Store → Repositories** → add `https://github.com/dariogemi/ha-whatsapp-bridge-app` (or [`docker-compose.yml`](https://github.com/dariogemi/ha-whatsapp-bridge-app/blob/main/docker-compose.yml)) | Runs the ultralight **~30 MB Go (`whatsmeow`) engine**, multi-account manager, QR + 8-digit pairing, REST/WebSocket/OpenAPI 3.0, and the built-in **💬 Chats (WhatsApp Web)** tab directly inside the sidebar Ingress panel (**works 100% standalone**). |
+| **2. Marketplace / HACS Integration (`whatsapp_studio`)** | **Settings → Marketplace → Add from link** (or **HACS → Custom repositories**, category **Integration**) → add the **same URL** `https://github.com/dariogemi/ha-whatsapp-bridge-app` | Auto-detects the running App in 1 click (`http://53921abc-whatsapp-bridge:8765` / `local-whatsapp-bridge:8765`) and adds native HA entities (`sensor`, `binary_sensor`, `switch`, `button`, `notify`), 13 `whatsapp_studio.*` actions, **1-Click Assist AI (Text & Voice)**, multi-account Device Triggers, 3 Blueprints, and the full-screen Lovelace Card (`custom:whatsapp-studio-chat-card`). |
+
+> **Need both?** Start with the **App** to connect WhatsApp and use **💬 Chats** right away in the sidebar; then add the **Marketplace / HACS Integration** from the exact same GitHub link whenever you want Lovelace dashboard cards, HA automations, `notify` entities, or Assist voice control.
 
 ---
 
@@ -95,7 +108,7 @@ Use **Configure** on the integration entry anytime to add saved contacts or grou
   <img src="https://raw.githubusercontent.com/dariogemi/ha-whatsapp-bridge-app/main/docs/screenshot-ha-whatsapp-card.png" alt="WhatsApp Web Full-Screen Card in Home Assistant" width="100%" />
 </div>
 
-### Built-in Ingress Chats, Individual Sync, Lists & Archived (`v2.3.0`)
+### Built-in Ingress Chats, Individual Sync, Lists & Archived (`v2.3.1`)
 - **Built-in `💬 Chats` Tab in App Ingress UI:** Chat, sync 1:1 contacts & custom WhatsApp Lists, filter Archived chats, send/receive media, record voice notes, launch polls, pin/archive, and react directly from the App sidebar UI even without installing the HACS/Marketplace integration.
 - **Full-Screen WhatsApp Web Card (`custom:whatsapp-studio-chat-card`):** Bundled automatically inside the HACS integration — adapts below Home Assistant's top header and right of the sidebar ([Dashboard Guide](https://github.com/dariogemi/ha-whatsapp-bridge-app/blob/main/docs/WHATSAPP_DASHBOARD.md)).
 - **Multi-Account in One Add-on (~35 MB total RAM):** Click **+ Nueva Cuenta** in the Studio Web UI to link additional WhatsApp numbers cleanly inside the same container (`X-Account-ID` / `?account_id=<id>`), then add extra entries in Home Assistant targeting each `account_id`.
@@ -301,7 +314,7 @@ action:
 ---
 
 <details>
-<summary><strong>Developer Reference — Complete HTTP & WebSocket API (v2.3.0)</strong></summary>
+<summary><strong>Developer Reference — Complete HTTP & WebSocket API (v2.3.1)</strong></summary>
 
 ### HTTP Endpoints
 | Method | Endpoint | Purpose |

@@ -190,6 +190,8 @@ func OpenMetaStore(dbPath string) (*MetaStore, error) {
 		`ALTER TABLE chats ADD COLUMN pinned_at INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE chats ADD COLUMN mute_end_time INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE chats ADD COLUMN marked_unread INTEGER NOT NULL DEFAULT 0`,
+		`UPDATE chats SET last_ts = last_ts / 1000 WHERE last_ts > 1000000000000`,
+		`UPDATE chats SET pinned_at = pinned_at / 1000 WHERE pinned_at > 1000000000000`,
 	}
 	for _, ddl := range migrations {
 		_, _ = db.Exec(ddl)
@@ -343,6 +345,13 @@ func boolToInt(b bool) int {
 	return 0
 }
 
+func normalizeUnixSeconds(ts int64) int64 {
+	if ts > 1_000_000_000_000 {
+		return ts / 1000
+	}
+	return ts
+}
+
 func (s *MetaStore) UpsertChatMessage(msg StoredChatMessage) error {
 	if s == nil || s.db == nil || strings.TrimSpace(msg.MessageID) == "" || strings.TrimSpace(msg.ChatJID) == "" {
 		return nil
@@ -351,7 +360,7 @@ func (s *MetaStore) UpsertChatMessage(msg StoredChatMessage) error {
 	if accID == "" {
 		accID = defaultAccountID
 	}
-	ts := msg.Timestamp
+	ts := normalizeUnixSeconds(msg.Timestamp)
 	if ts <= 0 {
 		ts = time.Now().Unix()
 	}
@@ -538,6 +547,8 @@ func (s *MetaStore) UpsertChatMeta(c StoredChat) error {
 	if msgType == "" {
 		msgType = "text"
 	}
+	c.LastTS = normalizeUnixSeconds(c.LastTS)
+	c.PinnedAt = normalizeUnixSeconds(c.PinnedAt)
 	pinnedVal := boolToInt(c.Pinned || c.PinnedAt > 0)
 	_, err := s.db.Exec(
 		`INSERT INTO chats (
@@ -572,7 +583,7 @@ func (s *MetaStore) UpsertHistoricalMessage(msg StoredChatMessage) error {
 		return nil
 	}
 	accID := normalizeAccountID(msg.AccountID)
-	ts := msg.Timestamp
+	ts := normalizeUnixSeconds(msg.Timestamp)
 	if ts <= 0 {
 		ts = time.Now().Unix()
 	}
@@ -662,6 +673,7 @@ func (s *MetaStore) SetChatPinned(accountID, chatJID string, pinned bool, pinned
 	accID := normalizeAccountID(accountID)
 	isGrp := boolToInt(strings.HasSuffix(chatJID, "@g.us"))
 	isCh := boolToInt(strings.HasSuffix(chatJID, "@newsletter"))
+	pinnedAt = normalizeUnixSeconds(pinnedAt)
 	if pinned && pinnedAt <= 0 {
 		pinnedAt = time.Now().Unix()
 	}
@@ -850,7 +862,7 @@ func (s *MetaStore) ListChats(accountID string, limit int) ([]StoredChat, error)
 		        last_message_type, last_from_me, last_ts, unread_count,
 		        archived, pinned, pinned_at, mute_end_time, marked_unread
 		 FROM chats WHERE account_id = ?
-		 ORDER BY pinned DESC, pinned_at DESC, last_ts DESC
+		 ORDER BY pinned DESC, last_ts DESC, pinned_at DESC, LOWER(name) ASC
 		 LIMIT ?`,
 		accID, limit,
 	)

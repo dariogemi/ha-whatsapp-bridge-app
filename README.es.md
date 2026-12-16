@@ -33,7 +33,16 @@
 
 ---
 
-## WhatsApp Web a Pantalla Completa dentro de Home Assistant (`v2.3.0`)
+## Dos Piezas Complementarias en 1 Solo Repositorio: App (Add-on) + Integración Marketplace / HACS
+
+El repositorio `dariogemi/ha-whatsapp-bridge-app` incluye **ambas** partes integradas para que puedas usarlo standalone o con automatización total en Home Assistant:
+
+1. **App de Home Assistant (Add-on) / Docker Gateway** *(Ajustes → Apps → App Store)*: Motor ultraligero en Go (~30 MB RAM) con QR + código de 8 dígitos, multi-cuenta, API REST/WebSocket/OpenAPI y pestaña **💬 Chats (WhatsApp Web)** integrada directo en la barra lateral vía Ingress (funciona por sí sola).
+2. **Integración Nativa en Marketplace / HACS (`whatsapp_studio`)** *(Ajustes → Marketplace / HACS → categoría Integración, mismo enlace del repo)*: Autodetecta la App instalada en 1 clic y habilita la **tarjeta Lovelace Full-Screen** (`custom:whatsapp-studio-chat-card`), entidades nativas (`sensor`, `switch`, `button`, `notify`), 13 acciones `whatsapp_studio.*`, **HA Assist 1-Clic (Voz y Texto)**, Device Triggers multi-cuenta y 3 Blueprints.
+
+---
+
+## WhatsApp Web a Pantalla Completa dentro de Home Assistant (`v2.3.1`)
 
 Convertí cualquier vista de Home Assistant — o usá directamente la pestaña **💬 Chats** incluida en el panel Ingress de la propia App — en una interfaz **WhatsApp Web** en vivo (`custom:whatsapp-studio-chat-card` incluida automáticamente en la integración Marketplace/HACS, o standalone dentro de la App):
 
@@ -85,7 +94,7 @@ La mayoría de los puentes autoalojados dependen de **Chromium headless** o moto
 | [**Tarjeta WhatsApp Full-Screen**](docs/WHATSAPP_DASHBOARD.md) | YAML completo de vista `type: panel`, opciones de la tarjeta, temas y solución de errores |
 | [**Ejemplos de Automatización**](docs/EXAMPLES.md) | Alertas temporales de cámaras, envío multi-destinatario, encuestas accionables, Assist y comandos `!wa-*` |
 | [**Guía Docker Standalone**](docs/DOCKER_STANDALONE.md) | [`docker-compose.yml`](docker-compose.yml) y referencia completa de variables `WA_*` para HA Container/Core |
-| [**Changelog y Novedades**](whatsapp_bridge/CHANGELOG.md) | Historial de versiones (`v2.3.0`) y detalles técnicos del add-on |
+| [**Changelog y Novedades**](whatsapp_bridge/CHANGELOG.md) | Historial de versiones (`v2.3.1`) y detalles técnicos del add-on |
 
 ---
 
@@ -158,7 +167,7 @@ Importá cualquiera de estas automatizaciones directo en tu Home Assistant:
 ---
 
 <details>
-<summary><strong>Avanzado: Referencia API REST, WebSocket y <code>rest_command</code> YAML (v2.3.0)</strong></summary>
+<summary><strong>Avanzado: Referencia API REST, WebSocket y <code>rest_command</code> YAML (v2.3.1)</strong></summary>
 
 > Especificación OpenAPI 3.0.3 interactiva disponible en `GET /api/openapi.json` y dentro de la pestaña **Configuración & API**.
 

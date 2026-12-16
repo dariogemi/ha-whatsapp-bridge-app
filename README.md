@@ -33,7 +33,16 @@
 
 ---
 
-## Full-Screen WhatsApp Web Inside Home Assistant (`v2.3.0`)
+## Two Pieces in One Repository: Home Assistant App + Marketplace / HACS Integration
+
+This repository (`dariogemi/ha-whatsapp-bridge-app`) includes **both** components so you can start simple or unlock full Home Assistant automation:
+
+1. **Home Assistant App (Add-on) / Docker Gateway** *(Settings → Apps → App Store)*: Ultralight ~30 MB Go engine with QR + 8-digit pairing, multi-account profiles, REST/WebSocket/OpenAPI, and a built-in **💬 Chats (WhatsApp Web)** tab inside the sidebar Ingress UI (works standalone).
+2. **Home Assistant Marketplace / HACS Integration (`whatsapp_studio`)** *(Settings → Marketplace / HACS → Integration, same repo URL)*: Auto-detects the running App in 1 click and unlocks the full-screen **Lovelace Card** (`custom:whatsapp-studio-chat-card`), native HA entities (`sensor`, `switch`, `button`, `notify`), 13 `whatsapp_studio.*` actions, **1-Click Assist AI (Text & Voice)**, multi-account Device Triggers, and 3 Blueprints.
+
+---
+
+## Full-Screen WhatsApp Web Inside Home Assistant (`v2.3.1`)
 
 Turn any Home Assistant view — or open the **💬 Chats** tab built directly into the App's sidebar Ingress panel — into a live **WhatsApp Web** interface (`custom:whatsapp-studio-chat-card` bundled with the HACS/Marketplace integration, or standalone inside the App):
 
@@ -85,7 +94,7 @@ Most WhatsApp gateways for Home Assistant wrap **headless Chromium** or heavy **
 | [**Full-Screen WhatsApp Card**](docs/WHATSAPP_DASHBOARD.md) | 1-step `type: panel` View YAML, card options, dark/light/auto themes, troubleshooting |
 | [**Automation Examples**](docs/EXAMPLES.md) | Disappearing camera alerts, multi-recipient alerts, interactive polls, Assist, `!wa-*` admin commands |
 | [**Docker Standalone Guide**](docs/DOCKER_STANDALONE.md) | [`docker-compose.yml`](docker-compose.yml) & full `WA_*` environment variable reference for HA Container/Core |
-| [**Add-on Docs & Changelog**](whatsapp_bridge/CHANGELOG.md) | Release history (`v2.3.0`) and Supervisor add-on details |
+| [**Add-on Docs & Changelog**](whatsapp_bridge/CHANGELOG.md) | Release history (`v2.3.1`) and Supervisor add-on details |
 
 ---
 
@@ -159,7 +168,7 @@ Import any ready-to-use automation directly into Home Assistant:
 ---
 
 <details>
-<summary><strong>Advanced: REST API & Legacy <code>rest_command</code> YAML Reference (v2.3.0)</strong></summary>
+<summary><strong>Advanced: REST API & Legacy <code>rest_command</code> YAML Reference (v2.3.1)</strong></summary>
 
 > Interactive OpenAPI 3.0.3 schema available live at `GET /api/openapi.json` and inside the **Configuración & API** tab.
 

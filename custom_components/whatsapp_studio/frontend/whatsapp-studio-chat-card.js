@@ -1,6 +1,6 @@
-/* WhatsApp Bridge Studio — Full-Screen WhatsApp Web Dashboard Card (v2.3.0) */
+/* WhatsApp Bridge Studio — Full-Screen WhatsApp Web Dashboard Card (v2.3.1) */
 (() => {
-  const CARD_VERSION = "2.3.0";
+  const CARD_VERSION = "2.3.1";
 
   const AVATAR_PALETTE = [
     "#00a884",
@@ -83,7 +83,11 @@
     ) {
       return "Yesterday";
     }
-    return d.toLocaleDateString([], { day: "2-digit", month: "2-digit" });
+    const opts =
+      d.getFullYear() === now.getFullYear()
+        ? { day: "2-digit", month: "2-digit" }
+        : { day: "2-digit", month: "2-digit", year: "2-digit" };
+    return d.toLocaleDateString([], opts);
   }
 
   function formatDateBadge(tsSec) {
@@ -1237,6 +1241,15 @@
           String(c.chat_jid || "").toLowerCase().includes(q) ||
           String(c.last_message || "").toLowerCase().includes(q)
         );
+      });
+      items.sort((a, b) => {
+        if (!this._showArchived) {
+          const pinDiff = (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+          if (pinDiff !== 0) return pinDiff;
+        }
+        const tsDiff = Number(b.last_ts || 0) - Number(a.last_ts || 0);
+        if (tsDiff !== 0) return tsDiff;
+        return displayChatTitle(a).localeCompare(displayChatTitle(b));
       });
 
       const bannerHtml = this._showArchived

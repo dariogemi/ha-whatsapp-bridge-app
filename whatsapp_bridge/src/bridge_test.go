@@ -642,4 +642,15 @@ func TestChatListsPinnedAndArchivedMetaStoreAndAPI(t *testing.T) {
 	if afterChats[0].ChatJID != archJID || afterChats[0].Archived {
 		t.Fatalf("expected unarchived archJID (ts=300) first after unpinning dmJID, got %+v", afterChats)
 	}
+
+	// Verify millisecond normalization and strictly newest-first ordering
+	if normalizeUnixSeconds(1700000000123) != 1700000000 {
+		t.Fatalf("expected ms timestamp normalized to seconds")
+	}
+	zeroJID := "15550193333@s.whatsapp.net"
+	_ = ms.UpsertChatMeta(StoredChat{AccountID: "default", ChatJID: zeroJID, Name: "No Messages Yet", LastTS: 0})
+	ordered, _ := ms.ListChats("default", 10)
+	if len(ordered) != 4 || ordered[0].LastTS != 300 || ordered[1].LastTS != 200 || ordered[2].LastTS != 100 || ordered[3].LastTS != 0 {
+		t.Fatalf("expected strict newest-first order (300,200,100,0), got %+v", ordered)
+	}
 }

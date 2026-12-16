@@ -117,19 +117,11 @@ func (m *BridgeManager) handleChats(w http.ResponseWriter, r *http.Request) {
 			Name:      cname,
 		})
 	}
-	sort.Slice(extraDirect, func(i, j int) bool {
-		return strings.ToLower(extraDirect[i].Name) < strings.ToLower(extraDirect[j].Name)
-	})
-	for _, c := range extraDirect {
-		if len(chats) >= limit {
-			break
-		}
-		chats = append(chats, c)
-	}
+	chats = append(chats, extraDirect...)
 
 	// Merge cached groups/channels that have no stored messages yet
 	for _, g := range cachedGroups {
-		if seen[g.JID] || len(chats) >= limit {
+		if seen[g.JID] {
 			continue
 		}
 		seen[g.JID] = true
@@ -141,6 +133,27 @@ func (m *BridgeManager) handleChats(w http.ResponseWriter, r *http.Request) {
 			IsChannel:   g.Type == "channel",
 			LastMessage: g.Topic,
 		})
+	}
+
+	sort.SliceStable(chats, func(i, j int) bool {
+		if chats[i].Pinned != chats[j].Pinned {
+			return chats[i].Pinned
+		}
+		if chats[i].LastTS != chats[j].LastTS {
+			return chats[i].LastTS > chats[j].LastTS
+		}
+		if chats[i].PinnedAt != chats[j].PinnedAt {
+			return chats[i].PinnedAt > chats[j].PinnedAt
+		}
+		ni := strings.ToLower(strings.TrimSpace(chats[i].Name))
+		nj := strings.ToLower(strings.TrimSpace(chats[j].Name))
+		if ni != nj {
+			return ni < nj
+		}
+		return chats[i].ChatJID < chats[j].ChatJID
+	})
+	if len(chats) > limit {
+		chats = chats[:limit]
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
