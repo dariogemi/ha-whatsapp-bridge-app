@@ -1,6 +1,7 @@
 {
   "domain": "whatsapp_studio",
   "name": "WhatsApp Bridge Studio",
+  "after_dependencies": ["hassio"],
   "categories": [
     "messaging_notifications.chat_apps",
     "messaging_notifications.push_notifications"
