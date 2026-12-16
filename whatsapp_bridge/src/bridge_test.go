@@ -1,0 +1,272 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+func TestCheckAPIKeyAndIngressSecurity(t *testing.T) {
+	// 1. require_api_key=false with empty key allows LAN requests
+	cfgOpen := defaultConfig()
+	if err := validateConfig(&cfgOpen); err != nil {
+		t.Fatalf("expected open default config to validate, got %v", err)
+	}
+	mgrOpen := NewBridgeManager(cfgOpen, "", true, t.TempDir(), nil)
+	reqOpen := httptest.NewRequest(http.MethodGet, "/api/status", nil)
+	reqOpen.RemoteAddr = "192.168.1.50:1234"
+	if !mgrOpen.checkAPIKey(reqOpen, false) {
+		t.Fatalf("expected open config to allow request")
+	}
+
+	// 2. require_api_key=true with key < 16 chars fails validateConfig
+	cfgShort := defaultConfig()
+	cfgShort.RequireAPIKey = true
+	cfgShort.APIKey = "too-short-123"
+	if err := validateConfig(&cfgShort); err == nil {
+		t.Fatalf("expected validateConfig error for api_key shorter than 16 chars")
+	}
+
+	// 3. Valid key checks: Bearer, X-API-Key, Ingress real IP vs forged X-Ingress-Path
+	secret := "0123456789abcdef0123456789abcdef"
+	cfgSec := defaultConfig()
+	cfgSec.RequireAPIKey = true
+	cfgSec.APIKey = secret
+	if err := validateConfig(&cfgSec); err != nil {
+		t.Fatalf("expected valid secret config, got %v", err)
+	}
+	mgr := NewBridgeManager(cfgSec, "", true, t.TempDir(), nil)
+	handler := mgr.buildMux()
+
+	// Bearer valid
+	rBearer := httptest.NewRequest(http.MethodGet, "/api/status", nil)
+	rBearer.RemoteAddr = "192.168.1.50:1234"
+	rBearer.Header.Set("Authorization", "Bearer "+secret)
+	if !mgr.checkAPIKey(rBearer, false) {
+		t.Fatalf("expected valid Bearer token to pass")
+	}
+
+	// X-API-Key valid
+	rHeader := httptest.NewRequest(http.MethodGet, "/api/status", nil)
+	rHeader.RemoteAddr = "192.168.1.50:1234"
+	rHeader.Header.Set("X-API-Key", secret)
+	if !mgr.checkAPIKey(rHeader, false) {
+		t.Fatalf("expected valid X-API-Key to pass")
+	}
+
+	// Trusted HA Supervisor Ingress IP passes without key
+	rIngress := httptest.NewRequest(http.MethodGet, "/api/status", nil)
+	rIngress.RemoteAddr = "172.30.32.2:45123"
+	if !mgr.checkAPIKey(rIngress, false) {
+		t.Fatalf("expected trusted Supervisor Ingress IP to pass")
+	}
+
+	// Forged X-Ingress-Path from non-Supervisor LAN IP MUST be rejected with 401
+	rSpoof := httptest.NewRequest(http.MethodGet, "/api/logs", nil)
+	rSpoof.RemoteAddr = "192.168.1.50:1234"
+	rSpoof.Header.Set("X-Ingress-Path", "/api/hassio_ingress/fake")
+	wSpoof := httptest.NewRecorder()
+	handler.ServeHTTP(wSpoof, rSpoof)
+	if wSpoof.Code != http.StatusUnauthorized {
+		t.Fatalf("expected HTTP 401 on spoofed X-Ingress-Path, got %d", wSpoof.Code)
+	}
+
+	// /health remains public (v1.0 backward compatibility)
+	rHealth := httptest.NewRequest(http.MethodGet, "/health", nil)
+	rHealth.RemoteAddr = "192.168.1.50:1234"
+	wHealth := httptest.NewRecorder()
+	handler.ServeHTTP(wHealth, rHealth)
+	if wHealth.Code != http.StatusOK {
+		t.Fatalf("expected /health HTTP 200, got %d", wHealth.Code)
+	}
+}
+
+func TestValidateMediaPathAndConfig(t *testing.T) {
+	p, err := validateLocalMediaPath("/media/whatsapp/foto.jpg", "/media/whatsapp", "/data/store", true)
+	if err != nil {
+		t.Fatalf("expected /media/whatsapp/foto.jpg to be allowed, got %v", err)
+	}
+	if !strings.Contains(filepath.ToSlash(p), "foto.jpg") {
+		t.Fatalf("unexpected resolved path: %s", p)
+	}
+
+	blocked := []string{
+		"/etc/passwd",
+		"/data/options.json",
+		"/data/store/whatsapp.db",
+		"/media/../etc/passwd",
+		"/data/store/bridge_meta.db",
+	}
+	for _, b := range blocked {
+		if _, err := validateLocalMediaPath(b, "/media/whatsapp", "/data/store", true); err == nil {
+			t.Fatalf("expected %q to be blocked", b)
+		}
+	}
+
+	cfgBad := defaultConfig()
+	cfgBad.MediaDownloadPath = "/config/www/wa"
+	if err := validateConfig(&cfgBad); err == nil {
+		t.Fatalf("expected validateConfig to reject media_download_path under /config/www")
+	}
+}
+
+func TestMetaStorePollResolutionAndEvents(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "bridge_meta.db")
+	ms, err := OpenMetaStore(dbPath)
+	if err != nil {
+		t.Fatalf("OpenMetaStore failed: %v", err)
+	}
+	defer ms.Close()
+
+	opts := []string{"Activar sirena", "Ignorar"}
+	actions := []string{"SIREN_ON", "IGNORE"}
+	if err := ms.SavePoll("MSG_POLL_1", "default", "59899000111@s.whatsapp.net", "¿Alarma?", opts, actions); err != nil {
+		t.Fatalf("SavePoll failed: %v", err)
+	}
+
+	sp, err := ms.GetPoll("MSG_POLL_1")
+	if err != nil {
+		t.Fatalf("GetPoll failed: %v", err)
+	}
+
+	h0 := sha256.Sum256([]byte("Activar sirena"))
+	names, actIDs := ResolvePollHashes(sp, [][]byte{h0[:]})
+	if len(names) != 1 || names[0] != "Activar sirena" {
+		t.Fatalf("unexpected resolved option names: %#v", names)
+	}
+	if len(actIDs) != 1 || actIDs[0] != "SIREN_ON" {
+		t.Fatalf("unexpected resolved action IDs: %#v", actIDs)
+	}
+
+	if err := ms.RecordEvent("default", "message_received", map[string]interface{}{"body": "hola"}); err != nil {
+		t.Fatalf("RecordEvent failed: %v", err)
+	}
+	evs, err := ms.ListRecentEvents(10)
+	if err != nil || len(evs) != 1 || evs[0].EventType != "message_received" {
+		t.Fatalf("unexpected events list: %#v (err=%v)", evs, err)
+	}
+}
+
+func TestAnalyzeOggOpusGranuleDuration(t *testing.T) {
+	// Synthetic OggS page with granule_position = 48000 * 12 (12 seconds @ 48 kHz)
+	buf := make([]byte, 32)
+	copy(buf[0:4], []byte("OggS"))
+	binary.LittleEndian.PutUint64(buf[6:14], 48000*12)
+	buf[26] = 1 // 1 segment
+	buf[27] = 4 // 4-byte body
+
+	secs, wf := analyzeOggOpus(buf)
+	if secs != 12 {
+		t.Fatalf("expected 12 seconds, got %d", secs)
+	}
+	if len(wf) != 64 {
+		t.Fatalf("expected 64-byte waveform, got %d", len(wf))
+	}
+}
+
+func TestWebSocketAuthBroadcastAndRPC(t *testing.T) {
+	secret := "ws-secret-token-at-least-16-chars"
+	cfg := defaultConfig()
+	cfg.RequireAPIKey = true
+	cfg.APIKey = secret
+	mgr := NewBridgeManager(cfg, "", false, t.TempDir(), nil)
+	defer mgr.Close()
+
+	ts := httptest.NewServer(mgr.buildMux())
+	defer ts.Close()
+
+	// 1. Unauthenticated HTTP request to /api/ws returns 401
+	resp, err := http.Get(ts.URL + "/api/ws")
+	if err != nil {
+		t.Fatalf("http get failed: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without token, got %d", resp.StatusCode)
+	}
+
+	// 2. Authenticated WebSocket connects and receives initial status
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/api/ws"
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
+		HTTPHeader: http.Header{"Authorization": []string{"Bearer " + secret}},
+	})
+	if err != nil {
+		t.Fatalf("websocket dial failed: %v", err)
+	}
+	defer conn.CloseNow()
+
+	_, firstMsg, err := conn.Read(ctx)
+	if err != nil {
+		t.Fatalf("failed reading initial ws message: %v", err)
+	}
+	var env WSEnvelope
+	if err := json.Unmarshal(firstMsg, &env); err != nil {
+		t.Fatalf("invalid ws envelope json: %v", err)
+	}
+	if env.V != 1 || env.Type != "status" || env.AccountID != "default" {
+		t.Fatalf("unexpected initial envelope: %+v", env)
+	}
+
+	// 3. Hub broadcast reaches connected client
+	mgr.hub.Broadcast("message_received", "default", map[string]string{"body": "test-ws"})
+	_, bMsg, err := conn.Read(ctx)
+	if err != nil {
+		t.Fatalf("failed reading broadcast message: %v", err)
+	}
+	var envB WSEnvelope
+	_ = json.Unmarshal(bMsg, &envB)
+	if envB.Type != "message_received" {
+		t.Fatalf("expected message_received event, got %s", envB.Type)
+	}
+
+	// 4. RPC ping responds properly
+	rpcReq, _ := json.Marshal(WSRPCRequest{RequestID: "req-1", Action: "ping"})
+	if err := conn.Write(ctx, websocket.MessageText, rpcReq); err != nil {
+		t.Fatalf("ws write failed: %v", err)
+	}
+	_, rMsg, err := conn.Read(ctx)
+	if err != nil {
+		t.Fatalf("ws read rpc response failed: %v", err)
+	}
+	var rpcResp WSRPCResponse
+	_ = json.Unmarshal(rMsg, &rpcResp)
+	if rpcResp.RequestID != "req-1" || !rpcResp.OK || rpcResp.Type != "response" {
+		t.Fatalf("unexpected rpc response: %+v", rpcResp)
+	}
+}
+
+func TestShouldProcessIncomingFilters(t *testing.T) {
+	if shouldProcessIncoming(IncomingFilterMeta{Mode: "disabled", SenderPhone: "59899111222"}) {
+		t.Fatalf("disabled mode must reject all")
+	}
+	if shouldProcessIncoming(IncomingFilterMeta{Mode: "groups_only", IsGroup: false, SenderPhone: "59899111222"}) {
+		t.Fatalf("groups_only must reject DM")
+	}
+	if !shouldProcessIncoming(IncomingFilterMeta{Mode: "groups_only", IsGroup: true, GroupID: "120363001", ChatName: "Familia", AllowedGroups: []string{"familia"}}) {
+		t.Fatalf("groups_only with case-insensitive allowed_groups must pass")
+	}
+	if !shouldProcessIncoming(IncomingFilterMeta{Mode: "numbers_only", DefaultCC: "598", SenderPhone: "59899111222", AllowedNumbers: []string{"099111222"}}) {
+		t.Fatalf("numbers_only with normalized local number must pass")
+	}
+	if shouldProcessIncoming(IncomingFilterMeta{Mode: "numbers_only", IsGroup: true, DefaultCC: "598", SenderPhone: "59899111222", AllowedNumbers: []string{"59899111222"}}) {
+		t.Fatalf("numbers_only must ignore group chats")
+	}
+	if shouldProcessIncoming(IncomingFilterMeta{Mode: "all", IsFromMe: true, IsGroup: true, DetectOwnMessages: false}) {
+		t.Fatalf("own messages must be ignored when detect_own_messages is false")
+	}
+	if !shouldProcessIncoming(IncomingFilterMeta{Mode: "all", IsFromMe: true, IsGroup: true, DetectOwnMessages: true}) {
+		t.Fatalf("own group messages must pass when detect_own_messages is true")
+	}
+}

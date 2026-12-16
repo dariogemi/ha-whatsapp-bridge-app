@@ -1,19 +1,58 @@
 configuration:
   api_port:
-    name: "HTTP API Port"
-    description: "Port exposed by the WhatsApp Bridge HTTP server inside the container."
+    name: "HTTP/WS API Port"
+    description: "Port exposed by the HTTP/WebSocket server for /health, /api/ws, /api/ha-send, and Studio UI."
   api_key:
-    name: "API Key (optional)"
-    description: "If set, requests to /api/ha-send, /api/send, and /api/config must send X-API-Key or Authorization: Bearer."
+    name: "API Key (recommended ≥ 16 chars)"
+    description: "Shared secret required via X-API-Key or Authorization: Bearer on all /api/* routes. HA Supervisor Ingress is authenticated automatically."
+  require_api_key:
+    name: "Require mandatory API Key"
+    description: "If enabled, the bridge refuses to start unless api_key has at least 16 characters."
   allow_cors:
     name: "Enable CORS & Private Network headers"
     description: "Allows Home Assistant browser portals (like Astrology Studio) to send directly from the browser."
   default_country_code:
     name: "Default Country Code"
-    description: "Country calling code prepended when recipient lacks a country prefix (e.g., 598 for Uruguay)."
+    description: "Country calling code prepended when recipient lacks a country prefix (e.g., 598)."
   log_level:
     name: "Log Level"
     description: "Verbosity of internal WhatsApp client logs."
   auto_reconnect:
     name: "Auto Reconnect"
     description: "Automatically re-establish WhatsApp WebSocket on temporary drops."
+  incoming_messages_mode:
+    name: "Incoming Messages Mode"
+    description: "Controls which incoming messages are processed (all, disabled, groups_only, numbers_only)."
+  incoming_log_level:
+    name: "Incoming Message Log Level"
+    description: "FULL logs entire payloads, COMPACT logs sender/type summary, NONE disables incoming message logs."
+  detect_own_messages:
+    name: "Detect Own Messages (Groups)"
+    description: "Forward messages sent by your own account inside group chats."
+  allowed_groups:
+    name: "Allowed Groups"
+    description: "Optional whitelist of group/channel names or IDs for incoming events."
+  allowed_numbers:
+    name: "Allowed Numbers"
+    description: "Optional whitelist of international phone numbers (no '+') for incoming direct messages."
+  media_download_path:
+    name: "Incoming Media Download Path"
+    description: "Directory where incoming media is saved (e.g. /media/whatsapp). Never use /config/www."
+  media_max_mb:
+    name: "Max Incoming Media Size (MB)"
+    description: "Maximum file size downloaded for incoming attachments (1–100 MB)."
+  media_retention_days:
+    name: "Media Retention Days"
+    description: "Automatically deletes downloaded incoming media older than N days (0 disables cleanup)."
+  webhook_url:
+    name: "Optional Webhook URL"
+    description: "HTTP endpoint notified by POST JSON for incoming events alongside /api/ws."
+  webhook_secret:
+    name: "Webhook HMAC Secret"
+    description: "Optional secret used to sign webhook payloads via X-WA-Signature: sha256=..."
+  typing_simulation:
+    name: "Simulate Typing Presence"
+    description: "Briefly sends composing/recording presence (1–2s) before dispatching messages."
+  broadcast_delay_ms:
+    name: "Broadcast Base Delay (ms)"
+    description: "Base delay between recipients in /api/broadcast with ±40% randomized jitter."

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+- **Seguridad reforzada:** autenticación `api_key` aplicada a todos los endpoints `/api/*` (con comparación en tiempo constante y `require_api_key` opcional ≥ 16 caracteres), validación de Ingress por IP de Supervisor (`172.30.32.2`) y protección anti-path-traversal en `media_path` (rechazando guardar entrantes bajo `/config/www`).
+- **Vinculación dual:** código QR clásico + emparejamiento por **código numérico de 8 dígitos** (`POST /api/pair-phone`) desde el panel web.
+- **Bidireccionalidad y WebSocket `/api/ws`:** captura de mensajes entrantes con resolución LID → teléfono, filtros (`incoming_messages_mode`, `allowed_groups`, `allowed_numbers`, `detect_own_messages`), descarga segura a `/media/whatsapp` con retención automática y webhook HMAC opcional.
+- **Grupos, Canales y Mensajería Rica:** `GET /api/groups`, envío por `group`/`group_id`/`mentions`/`reply_to`/`gif_playback`/`view_once`, cambio de asunto/foto de grupo, encuestas (`POST /api/poll` con resolución SHA-256 de votos en `bridge_meta.db`), reacciones, edición, revocación, eventos de calendario, ubicación GPS, vCards y difusión en cola anti-ban (`POST /api/broadcast`).
+- **Panel Web Studio renovado:** interfaz por pestañas para Sesión, Explorador de Grupos, Consola Multi-Tipo, Eventos en Vivo (WebSocket) y Configuración.
+- **Retrocompatibilidad 100 %:** `GET /health`, `POST /api/ha-send` y `POST /api/send` preservan sus contratos v1.0.
+
 ## 1.0.0
 - Lanzamiento inicial multi-arquitectura (`aarch64`, `amd64`, `armv7`) para Home Assistant OS y Marketplace.
 - Core Go ultraligero basado en `whatsmeow` con UI web embebida compatible con Ingress.

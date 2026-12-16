@@ -1,0 +1,538 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"mime"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"go.mau.fi/whatsmeow"
+	waE2E "go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+)
+
+type IncomingFilterMeta struct {
+	Mode              string
+	AllowedGroups     []string
+	AllowedNumbers    []string
+	DetectOwnMessages bool
+	DefaultCC         string
+	IsFromMe          bool
+	IsGroup           bool
+	IsChannel         bool
+	SenderPhone       string
+	ChatName          string
+	GroupID           string
+}
+
+func shouldProcessIncoming(meta IncomingFilterMeta) bool {
+	mode, ok := normalizeIncomingMode(meta.Mode)
+	if !ok || mode == "disabled" {
+		return false
+	}
+
+	if meta.IsFromMe {
+		if !(meta.DetectOwnMessages && (meta.IsGroup || meta.IsChannel)) {
+			return false
+		}
+	}
+
+	isGroupOrChannel := meta.IsGroup || meta.IsChannel
+
+	switch mode {
+	case "groups_only":
+		if !isGroupOrChannel {
+			return false
+		}
+	case "numbers_only":
+		if isGroupOrChannel || len(meta.AllowedNumbers) == 0 {
+			return false
+		}
+		if !matchesAllowedNumber(meta.SenderPhone, meta.AllowedNumbers, meta.DefaultCC) {
+			return false
+		}
+		return true
+	}
+
+	// "all" (and allowed_groups check for groups_only)
+	if isGroupOrChannel && len(meta.AllowedGroups) > 0 {
+		if !matchesAllowedGroup(meta.ChatName, meta.GroupID, meta.AllowedGroups) {
+			return false
+		}
+	}
+	if !isGroupOrChannel && len(meta.AllowedNumbers) > 0 {
+		if !matchesAllowedNumber(meta.SenderPhone, meta.AllowedNumbers, meta.DefaultCC) {
+			return false
+		}
+	}
+	return true
+}
+
+func matchesAllowedGroup(chatName, groupID string, allowed []string) bool {
+	nameLower := strings.ToLower(strings.TrimSpace(chatName))
+	idClean := strings.Split(strings.TrimSpace(groupID), "@")[0]
+	for _, entry := range allowed {
+		e := strings.TrimSpace(entry)
+		if e == "" {
+			continue
+		}
+		if strings.Split(e, "@")[0] == idClean && idClean != "" {
+			return true
+		}
+		if nameLower != "" && strings.ToLower(e) == nameLower {
+			return true
+		}
+	}
+	return false
+}
+
+func matchesAllowedNumber(senderPhone string, allowed []string, defaultCC string) bool {
+	sDigits := nonDigitRe.ReplaceAllString(strings.Split(senderPhone, "@")[0], "")
+	if sDigits == "" {
+		return false
+	}
+	for _, entry := range allowed {
+		e := strings.TrimSpace(entry)
+		if e == "" {
+			continue
+		}
+		aDigits := sanitizeRecipient(e, defaultCC)
+		aRaw := nonDigitRe.ReplaceAllString(strings.Split(e, "@")[0], "")
+		if sDigits == aDigits || sDigits == aRaw {
+			return true
+		}
+	}
+	return false
+}
+
+func resolveSenderPhone(ctx context.Context, cli *whatsmeow.Client, info types.MessageInfo) string {
+	sender := info.Sender
+	if (sender.Server == types.HiddenUserServer || sender.Server == types.HostedLIDServer) && cli != nil {
+		if info.SenderAlt.Server == types.DefaultUserServer && info.SenderAlt.User != "" {
+			return info.SenderAlt.User
+		}
+		if cli.Store != nil && cli.Store.LIDs != nil {
+			if pn, err := cli.Store.LIDs.GetPNForLID(ctx, sender); err == nil && pn.User != "" {
+				return pn.User
+			}
+		}
+	}
+	if sender.Server == types.DefaultUserServer || sender.Server == types.HostedServer {
+		return sender.User
+	}
+	if info.SenderAlt.User != "" {
+		return info.SenderAlt.User
+	}
+	return sender.User
+}
+
+func (m *BridgeManager) resolveChatName(ctx context.Context, chatJID types.JID) string {
+	if chatJID.Server != types.GroupServer && chatJID.Server != types.NewsletterServer {
+		return ""
+	}
+	m.mu.RLock()
+	cached := m.groupsCache
+	m.mu.RUnlock()
+	for _, g := range cached {
+		if g.JID == chatJID.String() || g.ID == chatJID.User {
+			return g.Name
+		}
+	}
+	list, err := m.ListGroups(ctx, false)
+	if err == nil {
+		for _, g := range list {
+			if g.JID == chatJID.String() || g.ID == chatJID.User {
+				return g.Name
+			}
+		}
+	}
+	return ""
+}
+
+func extractMessageBody(msg *waE2E.Message) string {
+	if msg == nil {
+		return ""
+	}
+	if txt := msg.GetConversation(); txt != "" {
+		return txt
+	}
+	if ext := msg.GetExtendedTextMessage(); ext != nil && ext.GetText() != "" {
+		return ext.GetText()
+	}
+	if img := msg.GetImageMessage(); img != nil && img.GetCaption() != "" {
+		return img.GetCaption()
+	}
+	if vid := msg.GetVideoMessage(); vid != nil && vid.GetCaption() != "" {
+		return vid.GetCaption()
+	}
+	if doc := msg.GetDocumentMessage(); doc != nil && doc.GetCaption() != "" {
+		return doc.GetCaption()
+	}
+	return ""
+}
+
+var safeIDRe = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
+
+func (m *BridgeManager) downloadIncomingMedia(ctx context.Context, cli *whatsmeow.Client, msgID string, msg *waE2E.Message, cfg AppConfig) (string, string, string, bool) {
+	if msg == nil || cli == nil {
+		return "", "", "", false
+	}
+
+	var dlMsg whatsmeow.DownloadableMessage
+	var mimeType, origFilename, defaultExt string
+	var fileLen uint64
+
+	switch {
+	case msg.GetImageMessage() != nil:
+		im := msg.GetImageMessage()
+		dlMsg = im
+		mimeType = im.GetMimetype()
+		fileLen = im.GetFileLength()
+		defaultExt = ".jpg"
+	case msg.GetVideoMessage() != nil:
+		vm := msg.GetVideoMessage()
+		dlMsg = vm
+		mimeType = vm.GetMimetype()
+		fileLen = vm.GetFileLength()
+		defaultExt = ".mp4"
+	case msg.GetAudioMessage() != nil:
+		am := msg.GetAudioMessage()
+		dlMsg = am
+		mimeType = am.GetMimetype()
+		fileLen = am.GetFileLength()
+		defaultExt = ".ogg"
+	case msg.GetDocumentMessage() != nil:
+		dm := msg.GetDocumentMessage()
+		dlMsg = dm
+		mimeType = dm.GetMimetype()
+		origFilename = dm.GetFileName()
+		fileLen = dm.GetFileLength()
+		defaultExt = ".bin"
+	case msg.GetStickerMessage() != nil:
+		sm := msg.GetStickerMessage()
+		dlMsg = sm
+		mimeType = sm.GetMimetype()
+		fileLen = sm.GetFileLength()
+		defaultExt = ".webp"
+	default:
+		return "", "", "", false
+	}
+
+	dlDir := strings.TrimSpace(cfg.MediaDownloadPath)
+	if dlDir == "" || hasPathPrefix(dlDir, "/config/www") {
+		return "", "", mimeType, true
+	}
+
+	maxBytes := uint64(cfg.MediaMaxMB) * 1024 * 1024
+	if maxBytes > 0 && fileLen > maxBytes {
+		m.logs.Add("warn", fmt.Sprintf("Skipped inbound media %s: size %d exceeds %dMB limit", msgID, fileLen, cfg.MediaMaxMB))
+		return "", "", mimeType, true
+	}
+
+	dctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	data, err := cli.Download(dctx, dlMsg)
+	cancel()
+	if err != nil {
+		m.logs.Add("warn", fmt.Sprintf("Failed downloading inbound media %s: %v", msgID, err))
+		return "", "", mimeType, true
+	}
+	if maxBytes > 0 && uint64(len(data)) > maxBytes {
+		return "", "", mimeType, true
+	}
+
+	if err := os.MkdirAll(dlDir, 0755); err != nil {
+		m.logs.Add("warn", fmt.Sprintf("Failed creating media_download_path %s: %v", dlDir, err))
+		return "", "", mimeType, true
+	}
+
+	ext := filepath.Ext(origFilename)
+	if ext == "" && mimeType != "" {
+		if exts, _ := mime.ExtensionsByType(strings.Split(mimeType, ";")[0]); len(exts) > 0 {
+			ext = exts[0]
+		}
+	}
+	if ext == "" {
+		ext = defaultExt
+	}
+	cleanID := safeIDRe.ReplaceAllString(msgID, "_")
+	outName := fmt.Sprintf("%d_%s%s", time.Now().Unix(), cleanID, ext)
+	if origFilename != "" {
+		base := safeIDRe.ReplaceAllString(strings.TrimSuffix(filepath.Base(origFilename), ext), "_")
+		if len(base) > 40 {
+			base = base[:40]
+		}
+		if base != "" {
+			outName = fmt.Sprintf("%d_%s_%s%s", time.Now().Unix(), cleanID, base, ext)
+		}
+	}
+	outPath := filepath.Join(dlDir, outName)
+	if err := os.WriteFile(outPath, data, 0644); err != nil {
+		m.logs.Add("warn", fmt.Sprintf("Failed saving media file %s: %v", outPath, err))
+		return "", "", mimeType, true
+	}
+	return filepath.ToSlash(outPath), outName, mimeType, true
+}
+
+func (m *BridgeManager) emitInboundEvent(eventType string, payload map[string]interface{}) {
+	if m.hub != nil {
+		m.hub.Broadcast(eventType, defaultAccountID, payload)
+	}
+	if m.meta != nil {
+		_ = m.meta.RecordEvent(defaultAccountID, eventType, payload)
+	}
+
+	m.mu.RLock()
+	whURL := strings.TrimSpace(m.cfg.WebhookURL)
+	whSecret := m.cfg.WebhookSecret
+	m.mu.RUnlock()
+
+	if whURL != "" {
+		go m.postWebhook(whURL, whSecret, eventType, payload)
+	}
+}
+
+func (m *BridgeManager) postWebhook(targetURL, secret, eventType string, payload map[string]interface{}) {
+	envelope := map[string]interface{}{
+		"v":          1,
+		"type":       eventType,
+		"account_id": defaultAccountID,
+		"ts":         time.Now().UTC().Format(time.RFC3339),
+		"data":       payload,
+	}
+	raw, err := json.Marshal(envelope)
+	if err != nil {
+		return
+	}
+	req, err := http.NewRequest(http.MethodPost, targetURL, bytes.NewReader(raw))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if strings.TrimSpace(secret) != "" {
+		mac := hmac.New(sha256.New, []byte(secret))
+		_, _ = mac.Write(raw)
+		req.Header.Set("X-WA-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+	}
+	hc := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{Proxy: nil}}
+	resp, err := hc.Do(req)
+	if err != nil {
+		m.logs.Add("warn", fmt.Sprintf("Webhook %s failed: %v", eventType, err))
+		return
+	}
+	_ = resp.Body.Close()
+}
+
+func (m *BridgeManager) handleIncomingMessage(cli *whatsmeow.Client, evt *events.Message) {
+	if evt == nil || evt.Message == nil {
+		return
+	}
+
+	m.mu.RLock()
+	cfg := m.cfg
+	m.mu.RUnlock()
+
+	mode, _ := normalizeIncomingMode(cfg.IncomingMessagesMode)
+	if mode == "disabled" {
+		return
+	}
+
+	ctx := context.Background()
+	senderPhone := resolveSenderPhone(ctx, cli, evt.Info)
+	isChannel := evt.Info.Chat.Server == types.NewsletterServer
+	isGroup := evt.Info.IsGroup || evt.Info.Chat.Server == types.GroupServer
+	groupID := ""
+	if isGroup || isChannel {
+		groupID = evt.Info.Chat.User
+	}
+
+	// Handle decrypted poll votes
+	if pollUpd := evt.Message.GetPollUpdateMessage(); pollUpd != nil {
+		pollVote, err := cli.DecryptPollVote(ctx, evt)
+		if err != nil {
+			m.logs.Add("warn", fmt.Sprintf("Failed decrypting poll vote from %s: %v", senderPhone, err))
+			return
+		}
+		pollID := pollUpd.GetPollCreationMessageKey().GetID()
+		var selectedNames, selectedActions []string
+		var question string
+		if m.meta != nil && pollID != "" {
+			if sp, perr := m.meta.GetPoll(pollID); perr == nil {
+				question = sp.Question
+				selectedNames, selectedActions = ResolvePollHashes(sp, pollVote.GetSelectedOptions())
+			}
+		}
+		payload := map[string]interface{}{
+			"poll_id":             pollID,
+			"question":            question,
+			"voter":               senderPhone,
+			"voter_name":          evt.Info.PushName,
+			"chat_jid":            evt.Info.Chat.String(),
+			"is_group":            isGroup,
+			"group_id":            groupID,
+			"selected_options":    selectedNames,
+			"selected_action_ids": selectedActions,
+			"timestamp":           evt.Info.Timestamp.Unix(),
+		}
+		if cfg.IncomingLogLevel == "FULL" || cfg.IncomingLogLevel == "COMPACT" {
+			m.logs.Add("info", fmt.Sprintf("[POLL_VOTE] voter=%s poll=%s options=%v", senderPhone, pollID, selectedNames))
+		}
+		m.emitInboundEvent("poll_vote_received", payload)
+		return
+	}
+
+	// Handle emoji reactions
+	if react := evt.Message.GetReactionMessage(); react != nil {
+		chatName := m.resolveChatName(ctx, evt.Info.Chat)
+		if !shouldProcessIncoming(IncomingFilterMeta{
+			Mode:              cfg.IncomingMessagesMode,
+			AllowedGroups:     cfg.AllowedGroups,
+			AllowedNumbers:    cfg.AllowedNumbers,
+			DetectOwnMessages: cfg.DetectOwnMessages,
+			DefaultCC:         cfg.DefaultCountryCode,
+			IsFromMe:          evt.Info.IsFromMe,
+			IsGroup:           isGroup,
+			IsChannel:         isChannel,
+			SenderPhone:       senderPhone,
+			ChatName:          chatName,
+			GroupID:           groupID,
+		}) {
+			return
+		}
+		payload := map[string]interface{}{
+			"target_message_id": react.GetKey().GetID(),
+			"emoji":             react.GetText(),
+			"sender":            senderPhone,
+			"sender_name":       evt.Info.PushName,
+			"chat_jid":          evt.Info.Chat.String(),
+			"is_group":          isGroup,
+			"group_id":          groupID,
+			"chat_name":         chatName,
+			"timestamp":         evt.Info.Timestamp.Unix(),
+		}
+		if cfg.IncomingLogLevel != "NONE" {
+			m.logs.Add("info", fmt.Sprintf("[REACTION] sender=%s emoji=%q target=%s", senderPhone, react.GetText(), react.GetKey().GetID()))
+		}
+		m.emitInboundEvent("reaction_received", payload)
+		return
+	}
+
+	chatName := m.resolveChatName(ctx, evt.Info.Chat)
+	if !shouldProcessIncoming(IncomingFilterMeta{
+		Mode:              cfg.IncomingMessagesMode,
+		AllowedGroups:     cfg.AllowedGroups,
+		AllowedNumbers:    cfg.AllowedNumbers,
+		DetectOwnMessages: cfg.DetectOwnMessages,
+		DefaultCC:         cfg.DefaultCountryCode,
+		IsFromMe:          evt.Info.IsFromMe,
+		IsGroup:           isGroup,
+		IsChannel:         isChannel,
+		SenderPhone:       senderPhone,
+		ChatName:          chatName,
+		GroupID:           groupID,
+	}) {
+		return
+	}
+
+	body := extractMessageBody(evt.Message)
+	mediaPath, mediaFilename, mediaMime, hasMedia := m.downloadIncomingMedia(ctx, cli, string(evt.Info.ID), evt.Message, cfg)
+
+	msgType := "text"
+	if hasMedia {
+		msgType = "media"
+	} else if evt.Message.GetLocationMessage() != nil {
+		msgType = "location"
+	} else if evt.Message.GetContactMessage() != nil {
+		msgType = "contact"
+	}
+
+	var author interface{} = nil
+	if isGroup {
+		author = evt.Info.Sender.String()
+	}
+
+	payload := map[string]interface{}{
+		"message_id":  string(evt.Info.ID),
+		"from":        evt.Info.Chat.String(),
+		"to":          cli.Store.GetJID().String(),
+		"body":        body,
+		"type":        msgType,
+		"sender":      senderPhone,
+		"sender_name": evt.Info.PushName,
+		"author":      author,
+		"is_group":    isGroup,
+		"is_channel":  isChannel,
+		"chat_name":   chatName,
+		"group_id":    groupID,
+		"from_me":     evt.Info.IsFromMe,
+		"timestamp":   evt.Info.Timestamp.Unix(),
+		"has_media":   hasMedia,
+	}
+	if mediaPath != "" {
+		payload["media_path"] = mediaPath
+		payload["media_filename"] = mediaFilename
+		payload["media_mimetype"] = mediaMime
+	}
+
+	m.mu.Lock()
+	m.messagesReceived++
+	m.mu.Unlock()
+
+	switch cfg.IncomingLogLevel {
+	case "COMPACT":
+		m.logs.Add("info", fmt.Sprintf("[IN] sender=%s chat=%s type=%s media=%v", senderPhone, evt.Info.Chat.String(), msgType, hasMedia))
+	case "FULL":
+		rawB, _ := json.Marshal(payload)
+		m.logs.Add("info", fmt.Sprintf("[IN] %s", string(rawB)))
+	}
+
+	m.emitInboundEvent("message_received", payload)
+}
+
+func (m *BridgeManager) startRetentionLoop(stopCh <-chan struct{}) {
+	runOnce := func() {
+		m.mu.RLock()
+		dlDir := strings.TrimSpace(m.cfg.MediaDownloadPath)
+		days := m.cfg.MediaRetentionDays
+		m.mu.RUnlock()
+
+		if dlDir != "" && days > 0 && !hasPathPrefix(dlDir, "/config/www") {
+			cutoff := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
+			if entries, err := os.ReadDir(dlDir); err == nil {
+				for _, e := range entries {
+					if e.IsDir() {
+						continue
+					}
+					if info, ierr := e.Info(); ierr == nil && info.ModTime().Before(cutoff) {
+						_ = os.Remove(filepath.Join(dlDir, e.Name()))
+					}
+				}
+			}
+		}
+		if m.meta != nil {
+			_ = m.meta.CleanupOldPolls(90)
+		}
+	}
+
+	runOnce()
+	ticker := time.NewTicker(6 * time.Hour)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-stopCh:
+			return
+		case <-ticker.C:
+			runOnce()
+		}
+	}
+}

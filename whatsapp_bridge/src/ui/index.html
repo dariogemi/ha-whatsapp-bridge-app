@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WhatsApp Bridge Studio · Panel de Control</title>
+  <title>WhatsApp Bridge Studio · Panel de Control v1.1</title>
   <style>
     :root {
       --bg: #070a13;
-      --surface: rgba(14, 20, 38, 0.88);
-      --surface-2: rgba(19, 27, 50, 0.78);
+      --surface: rgba(14, 20, 38, 0.9);
+      --surface-2: rgba(19, 27, 50, 0.8);
       --border: rgba(212, 175, 55, 0.25);
       --border-soft: rgba(255, 255, 255, 0.08);
       --gold: #d4af37;
@@ -16,6 +16,7 @@
       --emerald: #34d399;
       --amber: #fbbf24;
       --rose: #fb7185;
+      --sky: #38bdf8;
       --text: #f3f1ea;
       --muted: #9aa3ba;
     }
@@ -30,23 +31,23 @@
         var(--bg);
       color: var(--text);
       min-height: 100vh;
-      padding: 24px 18px 48px;
+      padding: 20px 16px 48px;
       line-height: 1.5;
     }
 
-    .container { max-width: 1180px; margin: 0 auto; }
+    .container { max-width: 1200px; margin: 0 auto; }
 
     .topbar {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
+      gap: 14px;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 18px;
-      padding: 20px 24px;
-      margin-bottom: 20px;
+      padding: 18px 22px;
+      margin-bottom: 16px;
       box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
     }
 
@@ -60,20 +61,20 @@
       color: var(--champagne);
     }
 
-    .brand h1 { font-size: 1.25rem; letter-spacing: 0.04em; color: var(--champagne); }
-    .brand p { font-size: 0.84rem; color: var(--muted); margin-top: 2px; }
+    .brand h1 { font-size: 1.2rem; letter-spacing: 0.04em; color: var(--champagne); }
+    .brand p { font-size: 0.82rem; color: var(--muted); margin-top: 2px; }
 
-    .status-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .status-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
     .status-pill {
       display: inline-flex; align-items: center; gap: 8px;
-      padding: 7px 14px; border-radius: 999px;
-      font-size: 0.84rem; font-weight: 600;
+      padding: 6px 13px; border-radius: 999px;
+      font-size: 0.82rem; font-weight: 600;
       border: 1px solid var(--border-soft);
       background: rgba(7, 10, 19, 0.72);
     }
 
-    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
     .status-pill.connected { border-color: rgba(52, 211, 153, 0.45); color: #a7f3d0; }
     .status-pill.connected .dot { background: var(--emerald); box-shadow: 0 0 10px var(--emerald); }
     .status-pill.qr { border-color: rgba(251, 191, 36, 0.45); color: #fde68a; }
@@ -81,10 +82,31 @@
     .status-pill.error { border-color: rgba(251, 113, 133, 0.45); color: #fecdd3; }
     .status-pill.error .dot { background: var(--rose); box-shadow: 0 0 10px var(--rose); }
 
+    .tabs {
+      display: flex; flex-wrap: wrap; gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    .tab-btn {
+      padding: 9px 16px; border-radius: 12px;
+      border: 1px solid var(--border-soft);
+      background: rgba(14, 20, 38, 0.72);
+      color: var(--muted); font-size: 0.86rem; font-weight: 600;
+      cursor: pointer; transition: all 0.15s ease;
+    }
+    .tab-btn:hover { border-color: var(--border); color: var(--text); }
+    .tab-btn.active {
+      background: linear-gradient(135deg, rgba(212, 175, 55, 0.2), rgba(52, 211, 153, 0.12));
+      border-color: var(--gold); color: var(--champagne);
+    }
+
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
     .grid {
       display: grid;
       grid-template-columns: repeat(12, 1fr);
-      gap: 18px;
+      gap: 16px;
     }
 
     .col-5 { grid-column: span 5; }
@@ -100,50 +122,64 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 18px;
-      padding: 20px 22px;
+      padding: 18px 20px;
       box-shadow: 0 10px 30px rgba(0, 0, 0, 0.36);
     }
 
     .card-title {
-      display: flex; align-items: center; justify-content: space-between;
-      font-size: 0.96rem; text-transform: uppercase; letter-spacing: 0.09em;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      font-size: 0.92rem; text-transform: uppercase; letter-spacing: 0.08em;
       color: var(--champagne);
-      padding-bottom: 12px; margin-bottom: 16px;
+      padding-bottom: 10px; margin-bottom: 14px;
       border-bottom: 1px solid rgba(212, 175, 55, 0.18);
     }
 
     .btn {
-      display: inline-flex; align-items: center; gap: 7px;
-      padding: 9px 15px; border-radius: 10px;
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      padding: 8px 14px; border-radius: 10px;
       border: 1px solid var(--border);
       background: var(--surface-2);
-      color: var(--text); font-size: 0.86rem; font-weight: 600;
+      color: var(--text); font-size: 0.84rem; font-weight: 600;
       cursor: pointer; transition: all 0.15s ease;
     }
 
     .btn:hover:not(:disabled) { border-color: var(--gold); transform: translateY(-1px); }
     .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-sm { padding: 5px 10px; font-size: 0.76rem; border-radius: 8px; }
     .btn-gold { background: linear-gradient(135deg, #d4af37, #b3891d); color: #070a13; border-color: #f5df9c; }
     .btn-danger { border-color: rgba(251, 113, 133, 0.45); color: #fecdd3; background: rgba(251, 113, 133, 0.12); }
 
     .qr-box {
       display: flex; flex-direction: column; align-items: center; justify-content: center;
-      min-height: 290px; text-align: center;
+      min-height: 270px; text-align: center;
       background: rgba(7, 10, 19, 0.6);
       border: 1px dashed rgba(212, 175, 55, 0.3);
       border-radius: 14px; padding: 18px;
     }
 
     .qr-img {
-      width: 240px; height: 240px; object-fit: contain;
-      background: #ffffff; padding: 12px; border-radius: 14px;
+      width: 230px; height: 230px; object-fit: contain;
+      background: #ffffff; padding: 10px; border-radius: 14px;
       box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
-      margin-bottom: 12px;
+      margin-bottom: 10px;
+    }
+
+    .pair-code-box {
+      margin-top: 14px; padding: 14px; border-radius: 12px;
+      background: rgba(52, 211, 153, 0.09);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      text-align: center;
+    }
+    .pair-code-val {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 1.9rem; font-weight: 700; letter-spacing: 0.14em;
+      color: var(--champagne); margin: 6px 0;
     }
 
     .stats-row {
       display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 14px;
     }
+    @media (max-width: 560px) { .stats-row { grid-template-columns: repeat(2, 1fr); } }
 
     .stat-box {
       background: rgba(7, 10, 19, 0.65);
@@ -151,42 +187,65 @@
       border-radius: 10px; padding: 10px 12px;
     }
 
-    .stat-box span { display: block; font-size: 0.74rem; color: var(--muted); text-transform: uppercase; }
-    .stat-box strong { font-size: 0.95rem; color: var(--champagne); word-break: break-all; }
+    .stat-box span { display: block; font-size: 0.72rem; color: var(--muted); text-transform: uppercase; }
+    .stat-box strong { font-size: 0.94rem; color: var(--champagne); word-break: break-all; }
 
     .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     @media (max-width: 600px) { .form-grid { grid-template-columns: 1fr; } }
 
     .field { display: flex; flex-direction: column; gap: 5px; }
     .field.full { grid-column: 1 / -1; }
-    .field label { font-size: 0.78rem; color: var(--champagne); text-transform: uppercase; letter-spacing: 0.06em; }
+    .field label { font-size: 0.76rem; color: var(--champagne); text-transform: uppercase; letter-spacing: 0.06em; }
 
     input, select, textarea {
       width: 100%; padding: 9px 12px; border-radius: 9px;
       border: 1px solid rgba(212, 175, 55, 0.28);
       background: rgba(7, 10, 19, 0.8);
-      color: var(--text); font-family: inherit; font-size: 0.9rem;
+      color: var(--text); font-family: inherit; font-size: 0.88rem;
     }
 
     input:focus, select:focus, textarea:focus { outline: none; border-color: var(--gold); }
-    input:disabled, select:disabled { opacity: 0.6; cursor: not-allowed; }
+    input:disabled, select:disabled, textarea:disabled { opacity: 0.6; cursor: not-allowed; }
 
-    .check-row { display: flex; align-items: center; gap: 8px; padding-top: 8px; font-size: 0.88rem; }
+    .check-row { display: flex; align-items: center; gap: 8px; padding-top: 6px; font-size: 0.86rem; }
     .check-row input { width: 16px; height: 16px; accent-color: var(--gold); }
 
     .msg-box {
       margin-top: 12px; padding: 10px 12px; border-radius: 10px;
-      font-size: 0.86rem; display: none; white-space: pre-wrap; word-break: break-word;
+      font-size: 0.85rem; display: none; white-space: pre-wrap; word-break: break-word;
     }
     .msg-box.ok { display: block; background: rgba(52, 211, 153, 0.13); border: 1px solid rgba(52, 211, 153, 0.4); color: #a7f3d0; }
     .msg-box.err { display: block; background: rgba(251, 113, 133, 0.13); border: 1px solid rgba(251, 113, 133, 0.4); color: #fecdd3; }
     .msg-box.info { display: block; background: rgba(212, 175, 55, 0.13); border: 1px solid rgba(212, 175, 55, 0.4); color: var(--champagne); }
 
+    .auth-banner {
+      display: none; align-items: center; flex-wrap: wrap; gap: 10px;
+      background: rgba(251, 191, 36, 0.12);
+      border: 1px solid rgba(251, 191, 36, 0.45);
+      border-radius: 14px; padding: 12px 16px; margin-bottom: 16px;
+    }
+    .auth-banner.visible { display: flex; }
+
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border-soft); vertical-align: middle; }
+    th { color: var(--champagne); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.06em; }
+
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 999px;
+      font-size: 0.72rem; font-weight: 600;
+      border: 1px solid var(--border-soft);
+      background: rgba(255, 255, 255, 0.05);
+    }
+    .badge.group { border-color: rgba(52, 211, 153, 0.4); color: #a7f3d0; }
+    .badge.channel { border-color: rgba(56, 189, 248, 0.4); color: #bae6fd; }
+    .badge.admin { border-color: rgba(212, 175, 55, 0.5); color: var(--champagne); }
+
     pre.snippet {
       background: rgba(5, 8, 16, 0.9);
       border: 1px solid var(--border-soft);
       border-radius: 10px; padding: 12px;
-      font-size: 0.8rem; color: #dbeafe;
+      font-size: 0.78rem; color: #dbeafe;
       overflow-x: auto; margin-top: 12px;
     }
 
@@ -195,9 +254,22 @@
       border: 1px solid var(--border-soft);
       border-radius: 12px; padding: 12px 14px;
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.8rem; color: #cbd5e1;
-      height: 230px; overflow-y: auto; white-space: pre-wrap;
+      font-size: 0.79rem; color: #cbd5e1;
+      height: 300px; overflow-y: auto; white-space: pre-wrap;
     }
+
+    .event-item {
+      padding: 9px 11px; margin-bottom: 8px;
+      background: rgba(7, 10, 19, 0.75);
+      border: 1px solid var(--border-soft);
+      border-left: 3px solid var(--gold);
+      border-radius: 9px; font-size: 0.81rem;
+    }
+    .event-item .ev-head {
+      display: flex; justify-content: space-between; gap: 8px;
+      color: var(--champagne); font-weight: 600; margin-bottom: 4px;
+    }
+    .event-item pre { font-size: 0.76rem; color: #cbd5e1; white-space: pre-wrap; word-break: break-word; }
   </style>
 </head>
 <body>
@@ -208,119 +280,386 @@
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-12.5 7.5L3 20.5l1.6-5.2A8.5 8.5 0 1 1 21 11.5z"/></svg>
         </div>
         <div>
-          <h1>WhatsApp Bridge Studio</h1>
+          <h1>WhatsApp Bridge Studio <span style="font-size:0.78rem;color:var(--muted);font-weight:400;" id="verBadge">v1.1</span></h1>
           <p id="subInfo">Cargando estado del servicio...</p>
         </div>
       </div>
 
       <div class="status-controls">
         <span class="status-pill" id="statusPill"><span class="dot"></span><span id="statusText">Iniciando...</span></span>
+        <span class="status-pill" id="wsPill"><span class="dot"></span><span id="wsText">WS: ...</span></span>
         <button class="btn" id="btnReconnect" type="button">Reconectar</button>
         <button class="btn btn-danger" id="btnLogout" type="button">Nuevo QR / Desvincular</button>
       </div>
     </header>
 
-    <div class="grid">
-      <section class="card col-5">
-        <div class="card-title">
-          <span>Vinculación &amp; Sesión</span>
-          <span id="modeBadge" style="font-size:0.75rem; color:var(--muted);"></span>
-        </div>
-        <div class="qr-box" id="qrBox">
-          <p style="color:var(--muted);">Comprobando sesión de WhatsApp...</p>
-        </div>
-        <div class="stats-row">
-          <div class="stat-box"><span>Cuenta / JID</span><strong id="stJid">—</strong></div>
-          <div class="stat-box"><span>Uptime</span><strong id="stUptime">0s</strong></div>
-          <div class="stat-box"><span>Enviados</span><strong id="stSent">0</strong></div>
-        </div>
-      </section>
+    <div class="auth-banner" id="authBanner">
+      <span style="font-size:0.86rem; color:#fde68a;">Este puente exige <strong>API Key</strong> fuera de HA Ingress. Ingresala para desbloquear el panel:</span>
+      <input id="sessionKeyInput" type="password" placeholder="API Key (X-API-Key / Bearer)" style="max-width:280px;" />
+      <button class="btn btn-gold btn-sm" id="btnUnlockKey" type="button">Desbloquear</button>
+    </div>
 
-      <section class="card col-7">
-        <div class="card-title">
-          <span>Parámetros &amp; Integración HA</span>
-          <button class="btn" id="btnCopyYaml" type="button" style="padding:5px 10px; font-size:0.76rem;">Copiar YAML HA</button>
-        </div>
-        <div class="msg-box info" id="haNotice" style="margin-top:0; margin-bottom:14px;"></div>
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="session" type="button">Sesión &amp; Vinculación</button>
+      <button class="tab-btn" data-tab="groups" type="button">Grupos &amp; Canales</button>
+      <button class="tab-btn" data-tab="console" type="button">Consola de Pruebas</button>
+      <button class="tab-btn" data-tab="events" type="button">Eventos &amp; Logs</button>
+      <button class="tab-btn" data-tab="config" type="button">Configuración &amp; API</button>
+    </nav>
 
-        <form id="cfgForm" class="form-grid">
-          <div class="field">
-            <label for="cfgPort">Puerto HTTP API</label>
-            <input id="cfgPort" type="number" min="1024" max="65535" />
+    <!-- TAB 1: SESIÓN & VINCULACIÓN -->
+    <section class="tab-panel active" id="tab-session">
+      <div class="grid">
+        <div class="card col-5">
+          <div class="card-title">
+            <span>Vinculación QR</span>
+            <span id="modeBadge" style="font-size:0.75rem; color:var(--muted);"></span>
           </div>
-          <div class="field">
-            <label for="cfgHost">Bind Host / IP</label>
-            <input id="cfgHost" type="text" placeholder="0.0.0.0" />
+          <div class="qr-box" id="qrBox">
+            <p style="color:var(--muted);">Comprobando sesión de WhatsApp...</p>
           </div>
-          <div class="field">
-            <label for="cfgCountry">Código de país por defecto</label>
-            <input id="cfgCountry" type="text" placeholder="598" />
+        </div>
+
+        <div class="card col-7">
+          <div class="card-title"><span>Vincular con Código de 8 Dígitos (Sin Cámara)</span></div>
+          <p style="font-size:0.85rem; color:var(--muted); margin-bottom:12px;">
+            Si estás desde el mismo celular o preferís no usar cámara: ingresá tu número internacional (ej. <code>59899000111</code>), generá el código e ingresalo en <strong>WhatsApp → Dispositivos vinculados → Vincular con el número</strong>.
+          </p>
+          <form id="pairForm" class="form-grid">
+            <div class="field">
+              <label for="pairPhone">Tu número WhatsApp</label>
+              <input id="pairPhone" type="text" placeholder="Ej: 59899000111" />
+            </div>
+            <div class="field" style="justify-content:flex-end;">
+              <button class="btn btn-gold" id="btnPairPhone" type="submit">Generar Código de 8 Dígitos</button>
+            </div>
+          </form>
+          <div class="pair-code-box" id="pairCodeBox" style="display:none;">
+            <span style="font-size:0.78rem; color:#a7f3d0; text-transform:uppercase;">Código activo en WhatsApp</span>
+            <div class="pair-code-val" id="pairCodeVal">---- ----</div>
+            <div style="display:flex; justify-content:center; gap:10px; align-items:center; margin-top:6px;">
+              <span style="font-size:0.78rem; color:var(--muted);" id="pairCodeExp"></span>
+              <button class="btn btn-sm" id="btnCopyPairCode" type="button">Copiar código</button>
+            </div>
           </div>
-          <div class="field">
-            <label for="cfgLog">Nivel de Log</label>
-            <select id="cfgLog">
-              <option value="info">info</option>
-              <option value="debug">debug</option>
-              <option value="warn">warn</option>
-              <option value="error">error</option>
+          <div class="msg-box" id="pairMsg"></div>
+
+          <div class="stats-row">
+            <div class="stat-box"><span>Cuenta / JID</span><strong id="stJid">—</strong></div>
+            <div class="stat-box"><span>Uptime</span><strong id="stUptime">0s</strong></div>
+            <div class="stat-box"><span>Enviados</span><strong id="stSent">0</strong></div>
+            <div class="stat-box"><span>Recibidos</span><strong id="stRecv">0</strong></div>
+            <div class="stat-box"><span>Fallidos</span><strong id="stFailed">0</strong></div>
+            <div class="stat-box"><span>Clientes WS</span><strong id="stWS">0</strong></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: GRUPOS & CANALES -->
+    <section class="tab-panel" id="tab-groups">
+      <div class="card">
+        <div class="card-title">
+          <span>Explorador de Grupos y Canales</span>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <input id="groupSearch" type="search" placeholder="Filtrar por nombre o ID..." style="width:220px; padding:6px 10px; font-size:0.82rem;" />
+            <button class="btn btn-gold btn-sm" id="btnRefreshGroups" type="button">Refrescar</button>
+          </div>
+        </div>
+        <div class="msg-box" id="groupsMsg"></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Nombre</th>
+                <th>Tipo</th>
+                <th>Rol</th>
+                <th>Miembros</th>
+                <th>JID / ID</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="groupsTbody">
+              <tr><td colspan="6" style="color:var(--muted); text-align:center;">Abrí esta pestaña o tocá Refrescar cuando WhatsApp esté conectado.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: CONSOLA DE PRUEBAS -->
+    <section class="tab-panel" id="tab-console">
+      <div class="card">
+        <div class="card-title">
+          <span>Consola de Pruebas Multi-Tipo</span>
+          <div style="width:240px;">
+            <select id="testType">
+              <option value="message">Texto / Media / Menciones</option>
+              <option value="poll">Encuesta (Poll)</option>
+              <option value="event">Evento de Calendario</option>
+              <option value="location">Ubicación GPS</option>
+              <option value="react">Reacción a Mensaje</option>
             </select>
           </div>
-          <div class="field full">
-            <label for="cfgKey">API Key opcional (vacío = abierta en LAN)</label>
-            <input id="cfgKey" type="text" placeholder="Opcional: clave secreta para X-API-Key" />
-          </div>
-          <div class="field">
-            <label class="check-row"><input id="cfgCors" type="checkbox" /> Permitir CORS + PNA navegador</label>
-          </div>
-          <div class="field">
-            <label class="check-row"><input id="cfgReconnect" type="checkbox" /> Reconexión automática</label>
-          </div>
-          <div class="field full" style="margin-top:6px;">
-            <button class="btn btn-gold" id="btnSaveCfg" type="submit">Guardar Configuración</button>
-          </div>
-        </form>
-        <div class="msg-box" id="cfgMsg"></div>
-        <pre class="snippet" id="haSnippet"></pre>
-      </section>
+        </div>
 
-      <section class="card col-6">
-        <div class="card-title"><span>Prueba Rápida de Envío (Texto / PDF / PNG)</span></div>
         <form id="testForm" class="form-grid">
           <div class="field">
-            <label for="tRecipient">Teléfono o JID destino</label>
-            <input id="tRecipient" type="text" placeholder="Ej: 59899123456" />
+            <label for="tRecipient">Teléfono / JID / Nombre o ID Grupo</label>
+            <input id="tRecipient" type="text" placeholder="59899000111 o 120363...@g.us" />
           </div>
           <div class="field">
-            <label for="tFilename">Nombre de archivo (opcional)</label>
-            <input id="tFilename" type="text" placeholder="carta_natal.pdf" />
+            <label for="tAccountHint">Destino interpretado</label>
+            <select id="tTargetMode">
+              <option value="auto">Auto (Teléfono / JID / Grupo)</option>
+              <option value="group">Buscar por nombre exacto de grupo</option>
+              <option value="group_id">Forzar Group / Channel ID</option>
+            </select>
           </div>
-          <div class="field full">
-            <label for="tMediaUrl">URL adjunto opcional (PDF, PNG, JPG...)</label>
-            <input id="tMediaUrl" type="url" placeholder="http://192.168.1.253:8123/local/astrology/carta_natal.pdf" />
+
+          <!-- Texto / Media -->
+          <div class="field grp-message">
+            <label for="tMediaUrl">URL adjunto opcional (PDF, PNG, MP4, OGG)</label>
+            <input id="tMediaUrl" type="url" placeholder="http://homeassistant.local:8123/local/archivo.pdf" />
           </div>
-          <div class="field full">
+          <div class="field grp-message">
+            <label for="tFilename">Nombre archivo (opcional)</label>
+            <input id="tFilename" type="text" placeholder="reporte.pdf" />
+          </div>
+          <div class="field full grp-message">
             <label for="tMessage">Mensaje / Caption</label>
-            <textarea id="tMessage" rows="3" placeholder="Prueba desde WhatsApp Bridge Studio"></textarea>
+            <textarea id="tMessage" rows="3" placeholder="Mensaje de prueba desde WhatsApp Bridge Studio"></textarea>
           </div>
-          <div class="field full">
-            <button class="btn btn-gold" id="btnSendTest" type="submit">Enviar Prueba Ahora</button>
+          <div class="field grp-message">
+            <label for="tMentions">Menciones en grupo (separadas por coma)</label>
+            <input id="tMentions" type="text" placeholder="59899000111, 59899000222" />
+          </div>
+          <div class="field grp-message">
+            <label for="tReplyTo">Responder a message_id (opcional)</label>
+            <input id="tReplyTo" type="text" placeholder="ID de mensaje a citar" />
+          </div>
+          <div class="field full grp-message" style="flex-direction:row; flex-wrap:wrap; gap:18px;">
+            <label class="check-row"><input id="tGif" type="checkbox" /> gif_playback (MP4 como GIF)</label>
+            <label class="check-row"><input id="tViewOnce" type="checkbox" /> view_once (ver una vez)</label>
+            <label class="check-row"><input id="tTyping" type="checkbox" /> Simular "escribiendo..."</label>
+          </div>
+
+          <!-- Encuesta -->
+          <div class="field full grp-poll" style="display:none;">
+            <label for="pQuestion">Pregunta de la encuesta</label>
+            <input id="pQuestion" type="text" placeholder="¿Activamos la alarma nocturna?" />
+          </div>
+          <div class="field full grp-poll" style="display:none;">
+            <label for="pOptions">Opciones (una por línea, entre 2 y 12)</label>
+            <textarea id="pOptions" rows="3" placeholder="Sí, activar&#10;No, esperar 30 min&#10;Ignorar hoy"></textarea>
+          </div>
+          <div class="field grp-poll" style="display:none;">
+            <label for="pActions">Action IDs HA opcionales (una por línea)</label>
+            <textarea id="pActions" rows="2" placeholder="ALARM_ARM&#10;ALARM_SNOOZE&#10;ALARM_IGNORE"></textarea>
+          </div>
+          <div class="field grp-poll" style="display:none;">
+            <label class="check-row" style="margin-top:24px;"><input id="pMulti" type="checkbox" /> Permitir múltiples respuestas</label>
+          </div>
+
+          <!-- Evento -->
+          <div class="field grp-event" style="display:none;">
+            <label for="eName">Nombre del evento</label>
+            <input id="eName" type="text" placeholder="Mantenimiento servidor HA" />
+          </div>
+          <div class="field grp-event" style="display:none;">
+            <label for="eStart">Inicio (ISO-8601)</label>
+            <input id="eStart" type="text" placeholder="2026-12-20T18:00:00" />
+          </div>
+          <div class="field grp-event" style="display:none;">
+            <label for="eLocation">Ubicación / Link</label>
+            <input id="eLocation" type="text" placeholder="Sala / Videollamada" />
+          </div>
+          <div class="field grp-event" style="display:none;">
+            <label for="eDesc">Descripción</label>
+            <input id="eDesc" type="text" placeholder="Recordatorio automático" />
+          </div>
+
+          <!-- Ubicación -->
+          <div class="field grp-location" style="display:none;">
+            <label for="lLat">Latitud</label>
+            <input id="lLat" type="number" step="any" placeholder="-34.9011" />
+          </div>
+          <div class="field grp-location" style="display:none;">
+            <label for="lLon">Longitud</label>
+            <input id="lLon" type="number" step="any" placeholder="-56.1645" />
+          </div>
+          <div class="field grp-location" style="display:none;">
+            <label for="lName">Nombre del lugar</label>
+            <input id="lName" type="text" placeholder="Casa" />
+          </div>
+          <div class="field grp-location" style="display:none;">
+            <label for="lAddr">Dirección</label>
+            <input id="lAddr" type="text" placeholder="Av. Principal 123" />
+          </div>
+
+          <!-- Reacción -->
+          <div class="field grp-react" style="display:none;">
+            <label for="rMsgId">ID del mensaje</label>
+            <input id="rMsgId" type="text" placeholder="3EB0..." />
+          </div>
+          <div class="field grp-react" style="display:none;">
+            <label for="rEmoji">Emoji (vacío para quitar)</label>
+            <input id="rEmoji" type="text" placeholder="✅" value="👍" />
+          </div>
+
+          <div class="field full" style="margin-top:6px;">
+            <button class="btn btn-gold" id="btnSendTest" type="submit">Ejecutar Envío de Prueba</button>
           </div>
         </form>
         <div class="msg-box" id="testMsg"></div>
-      </section>
+      </div>
+    </section>
 
-      <section class="card col-6">
-        <div class="card-title">
-          <span>Logs en Vivo</span>
-          <button class="btn" id="btnRefreshLogs" type="button" style="padding:5px 10px; font-size:0.76rem;">Refrescar</button>
+    <!-- TAB 4: EVENTOS & LOGS -->
+    <section class="tab-panel" id="tab-events">
+      <div class="grid">
+        <div class="card col-6">
+          <div class="card-title">
+            <span>Eventos en Tiempo Real (WebSocket)</span>
+            <button class="btn btn-sm" id="btnClearEvents" type="button">Limpiar</button>
+          </div>
+          <div style="height:300px; overflow-y:auto;" id="eventsFeed">
+            <p style="color:var(--muted); font-size:0.85rem;">Esperando mensajes, votos o reacciones...</p>
+          </div>
         </div>
-        <div class="logs-box" id="logsBox">Esperando eventos...</div>
-      </section>
-    </div>
+        <div class="card col-6">
+          <div class="card-title">
+            <span>Logs del Servidor</span>
+            <button class="btn btn-sm" id="btnRefreshLogs" type="button">Refrescar</button>
+          </div>
+          <div class="logs-box" id="logsBox">Esperando logs...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: CONFIGURACIÓN & API -->
+    <section class="tab-panel" id="tab-config">
+      <div class="grid">
+        <div class="card col-7">
+          <div class="card-title">
+            <span>Parámetros Activos</span>
+            <button class="btn btn-sm" id="btnCopyYaml" type="button">Copiar YAML HA</button>
+          </div>
+          <div class="msg-box info" id="haNotice" style="margin-top:0; margin-bottom:14px;"></div>
+
+          <form id="cfgForm" class="form-grid">
+            <div class="field">
+              <label for="cfgPort">Puerto HTTP API</label>
+              <input id="cfgPort" type="number" min="1024" max="65535" />
+            </div>
+            <div class="field">
+              <label for="cfgHost">Bind Host / IP</label>
+              <input id="cfgHost" type="text" />
+            </div>
+            <div class="field">
+              <label for="cfgCountry">Código de país por defecto</label>
+              <input id="cfgCountry" type="text" />
+            </div>
+            <div class="field">
+              <label for="cfgLog">Nivel de Log</label>
+              <select id="cfgLog">
+                <option value="info">info</option>
+                <option value="debug">debug</option>
+                <option value="warn">warn</option>
+                <option value="error">error</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="cfgIncomingMode">Modo mensajes entrantes</label>
+              <select id="cfgIncomingMode">
+                <option value="all">all</option>
+                <option value="disabled">disabled</option>
+                <option value="groups_only">groups_only</option>
+                <option value="numbers_only">numbers_only</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="cfgIncomingLog">Log entrantes</label>
+              <select id="cfgIncomingLog">
+                <option value="COMPACT">COMPACT</option>
+                <option value="FULL">FULL</option>
+                <option value="NONE">NONE</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="cfgMediaPath">Carpeta descarga medios</label>
+              <input id="cfgMediaPath" type="text" placeholder="/media/whatsapp" />
+            </div>
+            <div class="field">
+              <label for="cfgDelay">Delay Broadcast (ms)</label>
+              <input id="cfgDelay" type="number" min="250" max="15000" />
+            </div>
+            <div class="field full">
+              <label for="cfgWebhook">Webhook URL opcional</label>
+              <input id="cfgWebhook" type="url" placeholder="https://..." />
+            </div>
+            <div class="field full">
+              <label for="cfgKey">API Key (mínimo 16 chars si require_api_key está activo)</label>
+              <input id="cfgKey" type="password" placeholder="Clave secreta X-API-Key / Bearer" />
+            </div>
+            <div class="field">
+              <label class="check-row"><input id="cfgRequireKey" type="checkbox" /> Exigir API Key obligatoria</label>
+              <label class="check-row"><input id="cfgCors" type="checkbox" /> Permitir CORS + PNA</label>
+            </div>
+            <div class="field">
+              <label class="check-row"><input id="cfgReconnect" type="checkbox" /> Reconexión automática</label>
+              <label class="check-row"><input id="cfgDetectOwn" type="checkbox" /> Detectar mensajes propios (grupos)</label>
+              <label class="check-row"><input id="cfgTyping" type="checkbox" /> Simular "escribiendo..."</label>
+            </div>
+            <div class="field full" style="margin-top:6px;">
+              <button class="btn btn-gold" id="btnSaveCfg" type="submit">Guardar Configuración</button>
+            </div>
+          </form>
+          <div class="msg-box" id="cfgMsg"></div>
+        </div>
+
+        <div class="card col-5">
+          <div class="card-title"><span>Integración HA &amp; Endpoints v1.1</span></div>
+          <pre class="snippet" id="haSnippet"></pre>
+          <pre class="snippet" style="margin-top:12px;">GET  /health
+GET  /api/status | /api/groups | /api/events | /api/logs
+WS   /api/ws (eventos en vivo + RPC)
+POST /api/pair-phone | /api/reconnect | /api/logout
+POST /api/ha-send | /api/send | /api/broadcast
+POST /api/poll | /api/event | /api/location | /api/contact
+POST /api/react | /api/edit | /api/revoke | /api/mark-read
+POST /api/group/subject | /api/group/picture</pre>
+        </div>
+      </div>
+    </section>
   </div>
 
   <script>
     let LAST_CFG = null;
+    let LAST_GROUPS = [];
+    let LAST_PAIR_CODE = '';
+    let WS_CONN = null;
+    let EVENT_ITEMS = [];
+
+    function getSessionKey() {
+      return sessionStorage.getItem('wa_bridge_api_key') || '';
+    }
+
+    function authHeaders(extra = {}) {
+      const h = { ...extra };
+      const k = getSessionKey();
+      if (k) h['X-API-Key'] = k;
+      return h;
+    }
+
+    async function apiFetch(path, opts = {}) {
+      const headers = authHeaders(opts.headers || {});
+      const res = await fetch(path, { cache: 'no-store', ...opts, headers });
+      if (res.status === 401) {
+        document.getElementById('authBanner').classList.add('visible');
+      }
+      return res;
+    }
 
     function fmtDuration(sec) {
       sec = Number(sec || 0);
@@ -339,48 +678,69 @@
     }
 
     function buildSnippet(status, cfg) {
-      const ip = (status.lan_ips && status.lan_ips[0]) || window.location.hostname || '192.168.1.189';
+      const ip = (status.lan_ips && status.lan_ips[0]) || window.location.hostname || '192.168.1.50';
       const port = (cfg && cfg.api_port) || 8765;
       const host = status.mode === 'ha_addon' ? 'local-whatsapp-bridge' : ip;
       const keyLine = (cfg && cfg.has_api_key) ? '\n      X-API-Key: !secret whatsapp_bridge_key' : '';
-      return `rest_command:\n  whatsapp_send_astrology:\n    url: "http://${host}:${port}/api/ha-send"\n    method: POST\n    headers:\n      Content-Type: application/json${keyLine}\n    payload: >\n      {{ {"recipient": recipient | default(""), "message": message | default(""), "media_url": media_url | default(""), "filename": filename | default("")} | tojson }}\n    timeout: 60`;
+      return `rest_command:\n  whatsapp_send_astrology:\n    url: "http://${host}:${port}/api/ha-send"\n    method: POST\n    headers:\n      Content-Type: "application/json"${keyLine}\n    payload: >\n      {{ {"recipient": recipient | default(""), "message": message | default(""), "media_url": media_url | default(""), "filename": filename | default("")} | tojson }}\n    timeout: 60`;
+    }
+
+    function applyStatusUI(st) {
+      if (!st || !st.ok) return;
+      document.getElementById('authBanner').classList.remove('visible');
+      const pill = document.getElementById('statusPill');
+      const txt = document.getElementById('statusText');
+      pill.className = 'status-pill';
+      if (st.connected) {
+        pill.classList.add('connected');
+        txt.textContent = 'Conectado';
+      } else if (st.qr_pending) {
+        pill.classList.add('qr');
+        txt.textContent = 'Esperando escaneo QR';
+      } else {
+        pill.classList.add('error');
+        txt.textContent = st.state || 'Desconectado';
+      }
+
+      if (st.version) document.getElementById('verBadge').textContent = `v${st.version}`;
+      document.getElementById('subInfo').textContent =
+        `Modo: ${st.mode === 'ha_addon' ? 'Home Assistant App' : 'Escritorio Windows'} · LAN: ${(st.lan_ips || []).join(', ') || 'localhost'}:${st.api_port}`;
+      document.getElementById('modeBadge').textContent = st.mode === 'ha_addon' ? 'HA Ingress' : 'Desktop Tray';
+      document.getElementById('stJid').textContent = st.jid || 'Sin vincular';
+      document.getElementById('stUptime').textContent = fmtDuration(st.uptime_sec);
+      document.getElementById('stSent').textContent = String(st.messages_sent || 0);
+      document.getElementById('stRecv').textContent = String(st.messages_received || 0);
+      document.getElementById('stFailed').textContent = String(st.messages_failed || 0);
+      document.getElementById('stWS').textContent = String(st.ws_clients || 0);
+
+      const qrBox = document.getElementById('qrBox');
+      if (st.connected) {
+        qrBox.innerHTML = `<div style="color:#a7f3d0; font-size:1.05rem; font-weight:600;">Sesión WhatsApp Activa</div><p style="color:var(--muted); margin-top:8px; font-size:0.88rem;">Dispositivo vinculado como <strong>${st.jid}</strong>. Listo para enviar, recibir y escuchar eventos.</p>`;
+        document.getElementById('pairCodeBox').style.display = 'none';
+      } else if (st.qr_pending) {
+        const k = getSessionKey();
+        const tokQ = k ? `&token=${encodeURIComponent(k)}` : '';
+        qrBox.innerHTML = `<img class="qr-img" src="./api/qr.png?t=${Date.now()}${tokQ}" alt="QR WhatsApp" /><p style="color:var(--champagne); font-size:0.86rem;">Escaneá desde <strong>WhatsApp → Dispositivos vinculados → Vincular dispositivo</strong>.</p>`;
+      } else {
+        qrBox.innerHTML = `<p style="color:#fde68a;">Estado: ${st.state || 'conectando'}...</p>${st.last_error ? `<p style="color:#fecdd3; font-size:0.82rem; margin-top:8px;">${st.last_error}</p>` : ''}`;
+      }
+
+      if (!st.connected && st.pair_code) {
+        LAST_PAIR_CODE = st.pair_code;
+        document.getElementById('pairCodeVal').textContent = st.pair_code;
+        document.getElementById('pairCodeExp').textContent = `Expira aprox. en ${st.pair_code_expires_sec || 160}s`;
+        document.getElementById('pairCodeBox').style.display = 'block';
+      }
+
+      document.getElementById('haSnippet').textContent = buildSnippet(st, LAST_CFG);
     }
 
     async function loadStatus() {
       try {
-        const res = await fetch('./api/status', { cache: 'no-store' });
+        const res = await apiFetch('./api/status');
+        if (!res.ok) return;
         const st = await res.json();
-        const pill = document.getElementById('statusPill');
-        const txt = document.getElementById('statusText');
-        pill.className = 'status-pill';
-        if (st.connected) {
-          pill.classList.add('connected');
-          txt.textContent = 'Conectado';
-        } else if (st.qr_pending) {
-          pill.classList.add('qr');
-          txt.textContent = 'Esperando escaneo QR';
-        } else {
-          pill.classList.add('error');
-          txt.textContent = st.state || 'Desconectado';
-        }
-
-        document.getElementById('subInfo').textContent =
-          `Modo: ${st.mode === 'ha_addon' ? 'Home Assistant App' : 'Escritorio Windows'} · LAN: ${(st.lan_ips || []).join(', ') || 'localhost'}:${st.api_port}`;
-        document.getElementById('modeBadge').textContent = st.mode === 'ha_addon' ? 'HA Ingress' : 'Desktop Tray';
-        document.getElementById('stJid').textContent = st.jid || 'Sin vincular';
-        document.getElementById('stUptime').textContent = fmtDuration(st.uptime_sec);
-        document.getElementById('stSent').textContent = String(st.messages_sent || 0);
-
-        const qrBox = document.getElementById('qrBox');
-        if (st.connected) {
-          qrBox.innerHTML = `<div style="color:#a7f3d0; font-size:1.05rem; font-weight:600;">Sesión WhatsApp Activa</div><p style="color:var(--muted); margin-top:8px; font-size:0.88rem;">Dispositivo vinculado como <strong>${st.jid}</strong>. Listo para enviar textos, PDFs e imágenes.</p>`;
-        } else if (st.qr_pending) {
-          qrBox.innerHTML = `<img class="qr-img" src="./api/qr.png?t=${Date.now()}" alt="QR WhatsApp" /><p style="color:var(--champagne); font-size:0.88rem;">Escaneá este código desde WhatsApp → <strong>Dispositivos vinculados → Vincular dispositivo</strong>.</p>`;
-        } else {
-          qrBox.innerHTML = `<p style="color:#fde68a;">Estado: ${st.state || 'conectando'}...</p>${st.last_error ? `<p style="color:#fecdd3; font-size:0.82rem; margin-top:8px;">${st.last_error}</p>` : ''}`;
-        }
-
-        document.getElementById('haSnippet').textContent = buildSnippet(st, LAST_CFG);
+        applyStatusUI(st);
       } catch (e) {
         document.getElementById('statusPill').className = 'status-pill error';
         document.getElementById('statusText').textContent = 'Sin respuesta HTTP';
@@ -388,31 +748,44 @@
     }
 
     async function loadConfig() {
-      const res = await fetch('./api/config', { cache: 'no-store' });
+      const res = await apiFetch('./api/config');
+      if (!res.ok) return;
       const cfg = await res.json();
       LAST_CFG = cfg;
       document.getElementById('cfgPort').value = cfg.api_port || 8765;
       document.getElementById('cfgHost').value = cfg.bind_host || '0.0.0.0';
       document.getElementById('cfgCountry').value = cfg.default_country_code || '598';
       document.getElementById('cfgLog').value = cfg.log_level || 'info';
+      document.getElementById('cfgIncomingMode').value = cfg.incoming_messages_mode || 'all';
+      document.getElementById('cfgIncomingLog').value = cfg.incoming_log_level || 'COMPACT';
+      document.getElementById('cfgMediaPath').value = cfg.media_download_path || '';
+      document.getElementById('cfgDelay').value = cfg.broadcast_delay_ms || 1500;
+      document.getElementById('cfgWebhook').value = cfg.webhook_url || '';
+      document.getElementById('cfgRequireKey').checked = !!cfg.require_api_key;
       document.getElementById('cfgCors').checked = !!cfg.allow_cors;
       document.getElementById('cfgReconnect').checked = !!cfg.auto_reconnect;
+      document.getElementById('cfgDetectOwn').checked = !!cfg.detect_own_messages;
+      document.getElementById('cfgTyping').checked = !!cfg.typing_simulation;
 
       const notice = document.getElementById('haNotice');
       const saveBtn = document.getElementById('btnSaveCfg');
+      const ids = ['cfgPort','cfgHost','cfgCountry','cfgLog','cfgIncomingMode','cfgIncomingLog','cfgMediaPath','cfgDelay','cfgWebhook','cfgKey','cfgRequireKey','cfgCors','cfgReconnect','cfgDetectOwn','cfgTyping'];
       if (cfg.ha_managed) {
         notice.style.display = 'block';
         notice.textContent = 'En Home Assistant OS los parámetros se editan desde Ajustes → Apps → WhatsApp Bridge Studio → Configuración.';
-        ['cfgPort','cfgHost','cfgCountry','cfgLog','cfgKey','cfgCors','cfgReconnect'].forEach(id => document.getElementById(id).disabled = true);
+        ids.forEach(id => document.getElementById(id).disabled = true);
         saveBtn.style.display = 'none';
       } else {
         notice.style.display = 'none';
+        ids.forEach(id => document.getElementById(id).disabled = false);
+        saveBtn.style.display = 'inline-flex';
       }
     }
 
     async function loadLogs() {
       try {
-        const res = await fetch('./api/logs', { cache: 'no-store' });
+        const res = await apiFetch('./api/logs');
+        if (!res.ok) return;
         const data = await res.json();
         const box = document.getElementById('logsBox');
         box.textContent = (data.lines || []).join('\n') || 'Sin logs todavía.';
@@ -420,56 +793,285 @@
       } catch (_) {}
     }
 
-    document.getElementById('cfgForm').addEventListener('submit', async (ev) => {
-      ev.preventDefault();
-      try {
-        const payload = {
-          api_port: Number(document.getElementById('cfgPort').value),
-          bind_host: document.getElementById('cfgHost').value.trim(),
-          default_country_code: document.getElementById('cfgCountry').value.trim(),
-          log_level: document.getElementById('cfgLog').value,
-          allow_cors: document.getElementById('cfgCors').checked,
-          auto_reconnect: document.getElementById('cfgReconnect').checked,
-        };
-        const rawKey = document.getElementById('cfgKey').value;
-        if (rawKey.trim() !== '') payload.api_key = rawKey.trim();
+    function renderEventsFeed() {
+      const el = document.getElementById('eventsFeed');
+      if (EVENT_ITEMS.length === 0) {
+        el.innerHTML = '<p style="color:var(--muted); font-size:0.85rem;">Esperando mensajes, votos o reacciones...</p>';
+        return;
+      }
+      el.innerHTML = '';
+      for (const item of EVENT_ITEMS.slice(0, 40)) {
+        const div = document.createElement('div');
+        div.className = 'event-item';
+        const head = document.createElement('div');
+        head.className = 'ev-head';
+        head.innerHTML = `<span>${item.type}</span><span style="color:var(--muted); font-weight:400;">${item.ts || ''}</span>`;
+        const pre = document.createElement('pre');
+        pre.textContent = JSON.stringify(item.data, null, 2);
+        div.appendChild(head);
+        div.appendChild(pre);
+        el.appendChild(div);
+      }
+    }
 
-        const res = await fetch('./api/config', {
+    async function loadRecentEvents() {
+      try {
+        const res = await apiFetch('./api/events?limit=25');
+        if (!res.ok) return;
+        const data = await res.json();
+        EVENT_ITEMS = (data.events || []).map(e => ({
+          type: e.event_type,
+          ts: new Date(e.created_at * 1000).toLocaleTimeString(),
+          data: e.payload,
+        }));
+        renderEventsFeed();
+      } catch (_) {}
+    }
+
+    function connectWS() {
+      if (WS_CONN && (WS_CONN.readyState === WebSocket.OPEN || WS_CONN.readyState === WebSocket.CONNECTING)) return;
+      const wsURL = new URL('./api/ws', window.location.href);
+      wsURL.protocol = wsURL.protocol === 'https:' ? 'wss:' : 'ws:';
+      const k = getSessionKey();
+      if (k) wsURL.searchParams.set('token', k);
+
+      const wsPill = document.getElementById('wsPill');
+      const wsText = document.getElementById('wsText');
+      wsText.textContent = 'WS: conectando';
+
+      try {
+        const ws = new WebSocket(wsURL.toString());
+        WS_CONN = ws;
+        ws.onopen = () => {
+          wsPill.className = 'status-pill connected';
+          wsText.textContent = 'WS: En vivo';
+        };
+        ws.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(ev.data);
+            if (msg.type === 'status') {
+              applyStatusUI(msg.data);
+            } else if (msg.type === 'qr') {
+              loadStatus();
+            } else if (msg.type === 'pairing_code' && msg.data && msg.data.code) {
+              LAST_PAIR_CODE = msg.data.code;
+              document.getElementById('pairCodeVal').textContent = msg.data.code;
+              document.getElementById('pairCodeExp').textContent = `Expira aprox. en ${msg.data.expires_in_sec || 160}s`;
+              document.getElementById('pairCodeBox').style.display = 'block';
+            } else if (msg.type === 'message_received' || msg.type === 'poll_vote_received' || msg.type === 'reaction_received' || msg.type === 'broadcast_done') {
+              EVENT_ITEMS.unshift({ type: msg.type, ts: new Date().toLocaleTimeString(), data: msg.data });
+              if (EVENT_ITEMS.length > 50) EVENT_ITEMS.length = 50;
+              renderEventsFeed();
+              loadStatus();
+            }
+          } catch (_) {}
+        };
+        ws.onclose = () => {
+          WS_CONN = null;
+          wsPill.className = 'status-pill error';
+          wsText.textContent = 'WS: desconectado';
+          setTimeout(connectWS, 4000);
+        };
+      } catch (_) {}
+    }
+
+    function renderGroupsTable() {
+      const q = document.getElementById('groupSearch').value.trim().toLowerCase();
+      const tbody = document.getElementById('groupsTbody');
+      const filtered = LAST_GROUPS.filter(g =>
+        !q || (g.name || '').toLowerCase().includes(q) || (g.jid || '').toLowerCase().includes(q) || (g.id || '').includes(q)
+      );
+      if (filtered.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" style="color:var(--muted); text-align:center;">No se encontraron grupos ni canales.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = '';
+      for (const g of filtered) {
+        const tr = document.createElement('tr');
+        const tdName = document.createElement('td');
+        tdName.textContent = g.name || '(sin nombre)';
+        const tdType = document.createElement('td');
+        tdType.innerHTML = `<span class="badge ${g.type === 'channel' ? 'channel' : 'group'}">${g.type === 'channel' ? 'Canal' : 'Grupo'}</span>`;
+        const tdRole = document.createElement('td');
+        tdRole.innerHTML = g.is_admin ? '<span class="badge admin">Admin</span>' : '<span class="badge">Miembro</span>';
+        const tdCount = document.createElement('td');
+        tdCount.textContent = String(g.participant_count || 0);
+        const tdJid = document.createElement('td');
+        tdJid.style.fontFamily = 'monospace';
+        tdJid.style.fontSize = '0.78rem';
+        tdJid.textContent = g.jid;
+        const tdAct = document.createElement('td');
+        const btnCopy = document.createElement('button');
+        btnCopy.type = 'button';
+        btnCopy.className = 'btn btn-sm';
+        btnCopy.textContent = 'Copiar ID';
+        btnCopy.onclick = async () => {
+          try { await navigator.clipboard.writeText(g.jid); showBox('groupsMsg', 'ok', `ID copiado: ${g.jid}`); } catch (_) {}
+        };
+        const btnUse = document.createElement('button');
+        btnUse.type = 'button';
+        btnUse.className = 'btn btn-gold btn-sm';
+        btnUse.style.marginLeft = '6px';
+        btnUse.textContent = 'Usar en Pruebas';
+        btnUse.onclick = () => {
+          document.getElementById('tRecipient').value = g.jid;
+          document.getElementById('tTargetMode').value = 'group_id';
+          switchTab('console');
+        };
+        tdAct.appendChild(btnCopy);
+        tdAct.appendChild(btnUse);
+        tr.append(tdName, tdType, tdRole, tdCount, tdJid, tdAct);
+        tbody.appendChild(tr);
+      }
+    }
+
+    async function loadGroups(force = false) {
+      showBox('groupsMsg', 'info', 'Consultando grupos y canales...');
+      try {
+        const res = await apiFetch(`./api/groups${force ? '?refresh=true' : ''}`);
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.details || `HTTP ${res.status}`);
+        LAST_GROUPS = data.groups || [];
+        document.getElementById('groupsMsg').style.display = 'none';
+        renderGroupsTable();
+      } catch (err) {
+        showBox('groupsMsg', 'err', `Error listando grupos: ${err.message}`);
+      }
+    }
+
+    function switchTab(name) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === `tab-${name}`));
+      if (name === 'groups' && LAST_GROUPS.length === 0) loadGroups(false);
+    }
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    document.getElementById('testType').addEventListener('change', (ev) => {
+      const mode = ev.target.value;
+      ['message', 'poll', 'event', 'location', 'react'].forEach(k => {
+        document.querySelectorAll(`.grp-${k}`).forEach(el => {
+          el.style.display = (k === mode) ? 'flex' : 'none';
+        });
+      });
+    });
+
+    document.getElementById('pairForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const phone = document.getElementById('pairPhone').value.trim();
+      if (!phone) return;
+      const btn = document.getElementById('btnPairPhone');
+      btn.disabled = true;
+      showBox('pairMsg', 'info', 'Solicitando código de emparejamiento...');
+      try {
+        const res = await apiFetch('./api/pair-phone', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
+          body: JSON.stringify({ phone }),
         });
         const data = await res.json();
         if (!res.ok || !data.ok) throw new Error(data.details || `HTTP ${res.status}`);
-        showBox('cfgMsg', 'ok', data.restart_required
-          ? 'Configuración guardada. El supervisor reiniciará el servicio con el nuevo puerto/host en unos segundos.'
-          : 'Configuración guardada y aplicada.');
-        await loadConfig();
-        await loadStatus();
+        LAST_PAIR_CODE = data.code;
+        document.getElementById('pairCodeVal').textContent = data.code;
+        document.getElementById('pairCodeExp').textContent = `Expira aprox. en ${data.expires_in_sec || 160}s`;
+        document.getElementById('pairCodeBox').style.display = 'block';
+        showBox('pairMsg', 'ok', 'Código listo. Ingresalo en tu teléfono desde WhatsApp → Dispositivos vinculados → Vincular con número.');
       } catch (err) {
-        showBox('cfgMsg', 'err', `Error guardando configuración: ${err.message}`);
+        showBox('pairMsg', 'err', `Error generando código: ${err.message}`);
+      } finally {
+        btn.disabled = false;
       }
     });
+
+    document.getElementById('btnCopyPairCode').addEventListener('click', async () => {
+      if (!LAST_PAIR_CODE) return;
+      try {
+        await navigator.clipboard.writeText(LAST_PAIR_CODE);
+        showBox('pairMsg', 'ok', `Código ${LAST_PAIR_CODE} copiado.`);
+      } catch (_) {}
+    });
+
+    document.getElementById('btnRefreshGroups').addEventListener('click', () => loadGroups(true));
+    document.getElementById('groupSearch').addEventListener('input', renderGroupsTable);
 
     document.getElementById('testForm').addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const btn = document.getElementById('btnSendTest');
       btn.disabled = true;
-      showBox('testMsg', 'info', 'Enviando mensaje de prueba...');
+      showBox('testMsg', 'info', 'Ejecutando prueba...');
       try {
-        const payload = {
-          recipient: document.getElementById('tRecipient').value.trim(),
-          message: document.getElementById('tMessage').value.trim(),
-          media_url: document.getElementById('tMediaUrl').value.trim(),
-          filename: document.getElementById('tFilename').value.trim(),
-        };
-        const headers = { 'Content-Type': 'application/json' };
-        const key = document.getElementById('cfgKey').value.trim();
-        if (key) headers['X-API-Key'] = key;
-        const res = await fetch('./api/ha-send', { method: 'POST', headers, body: JSON.stringify(payload) });
+        const kind = document.getElementById('testType').value;
+        const target = document.getElementById('tRecipient').value.trim();
+        const targetMode = document.getElementById('tTargetMode').value;
+        const targetObj = {};
+        if (targetMode === 'group') targetObj.group = target;
+        else if (targetMode === 'group_id') targetObj.group_id = target;
+        else targetObj.recipient = target;
+
+        let endpoint = './api/ha-send';
+        let payload = {};
+        if (kind === 'message') {
+          const mentionsRaw = document.getElementById('tMentions').value.trim();
+          const mentions = mentionsRaw ? mentionsRaw.split(',').map(s => s.trim()).filter(Boolean) : [];
+          payload = {
+            ...targetObj,
+            message: document.getElementById('tMessage').value.trim(),
+            media_url: document.getElementById('tMediaUrl').value.trim(),
+            filename: document.getElementById('tFilename').value.trim(),
+            mentions,
+            reply_to: document.getElementById('tReplyTo').value.trim(),
+            gif_playback: document.getElementById('tGif').checked,
+            view_once: document.getElementById('tViewOnce').checked,
+            typing: document.getElementById('tTyping').checked,
+          };
+        } else if (kind === 'poll') {
+          endpoint = './api/poll';
+          const options = document.getElementById('pOptions').value.split('\n').map(s => s.trim()).filter(Boolean);
+          const action_ids = document.getElementById('pActions').value.split('\n').map(s => s.trim()).filter(Boolean);
+          payload = {
+            ...targetObj,
+            question: document.getElementById('pQuestion').value.trim(),
+            options,
+            action_ids,
+            allow_multiple_answers: document.getElementById('pMulti').checked,
+          };
+        } else if (kind === 'event') {
+          endpoint = './api/event';
+          payload = {
+            ...targetObj,
+            name: document.getElementById('eName').value.trim(),
+            start_time: document.getElementById('eStart').value.trim(),
+            location: document.getElementById('eLocation').value.trim(),
+            description: document.getElementById('eDesc').value.trim(),
+          };
+        } else if (kind === 'location') {
+          endpoint = './api/location';
+          payload = {
+            ...targetObj,
+            latitude: parseFloat(document.getElementById('lLat').value),
+            longitude: parseFloat(document.getElementById('lLon').value),
+            name: document.getElementById('lName').value.trim(),
+            address: document.getElementById('lAddr').value.trim(),
+          };
+        } else if (kind === 'react') {
+          endpoint = './api/react';
+          payload = {
+            ...targetObj,
+            message_id: document.getElementById('rMsgId').value.trim(),
+            emoji: document.getElementById('rEmoji').value,
+          };
+        }
+
+        const res = await apiFetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
         const data = await res.json();
-        if (!res.ok || !data.ok) throw new Error(JSON.stringify(data.details || data));
-        showBox('testMsg', 'ok', `Enviado OK:\n${JSON.stringify(data.details, null, 2)}`);
+        if (!res.ok || data.ok === false) throw new Error(JSON.stringify(data.details || data));
+        showBox('testMsg', 'ok', `Enviado OK:\n${JSON.stringify(data, null, 2)}`);
         loadStatus();
         loadLogs();
       } catch (err) {
@@ -479,20 +1081,75 @@
       }
     });
 
+    document.getElementById('cfgForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try {
+        const payload = {
+          api_port: Number(document.getElementById('cfgPort').value),
+          bind_host: document.getElementById('cfgHost').value.trim(),
+          default_country_code: document.getElementById('cfgCountry').value.trim(),
+          log_level: document.getElementById('cfgLog').value,
+          incoming_messages_mode: document.getElementById('cfgIncomingMode').value,
+          incoming_log_level: document.getElementById('cfgIncomingLog').value,
+          media_download_path: document.getElementById('cfgMediaPath').value.trim(),
+          broadcast_delay_ms: Number(document.getElementById('cfgDelay').value),
+          webhook_url: document.getElementById('cfgWebhook').value.trim(),
+          require_api_key: document.getElementById('cfgRequireKey').checked,
+          allow_cors: document.getElementById('cfgCors').checked,
+          auto_reconnect: document.getElementById('cfgReconnect').checked,
+          detect_own_messages: document.getElementById('cfgDetectOwn').checked,
+          typing_simulation: document.getElementById('cfgTyping').checked,
+        };
+        const rawKey = document.getElementById('cfgKey').value.trim();
+        if (rawKey !== '') payload.api_key = rawKey;
+
+        const res = await apiFetch('./api/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.details || `HTTP ${res.status}`);
+        showBox('cfgMsg', 'ok', data.restart_required
+          ? 'Configuración guardada. Reiniciá el servicio para aplicar el nuevo puerto/host.'
+          : 'Configuración guardada y aplicada.');
+        await loadConfig();
+        await loadStatus();
+      } catch (err) {
+        showBox('cfgMsg', 'err', `Error guardando configuración: ${err.message}`);
+      }
+    });
+
+    document.getElementById('btnUnlockKey').addEventListener('click', async () => {
+      const k = document.getElementById('sessionKeyInput').value.trim();
+      if (!k) return;
+      sessionStorage.setItem('wa_bridge_api_key', k);
+      await loadConfig();
+      await loadStatus();
+      await loadLogs();
+      await loadRecentEvents();
+      if (WS_CONN) WS_CONN.close();
+      connectWS();
+    });
+
     document.getElementById('btnReconnect').addEventListener('click', async () => {
-      await fetch('./api/reconnect', { method: 'POST' });
+      await apiFetch('./api/reconnect', { method: 'POST' });
       setTimeout(loadStatus, 800);
       setTimeout(loadLogs, 1000);
     });
 
     document.getElementById('btnLogout').addEventListener('click', async () => {
       if (!confirm('¿Desvincular la sesión actual de WhatsApp y generar un nuevo código QR?')) return;
-      await fetch('./api/logout', { method: 'POST' });
+      await apiFetch('./api/logout', { method: 'POST' });
       setTimeout(loadStatus, 1000);
       setTimeout(loadLogs, 1200);
     });
 
     document.getElementById('btnRefreshLogs').addEventListener('click', loadLogs);
+    document.getElementById('btnClearEvents').addEventListener('click', () => {
+      EVENT_ITEMS = [];
+      renderEventsFeed();
+    });
     document.getElementById('btnCopyYaml').addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(document.getElementById('haSnippet').textContent);
@@ -504,8 +1161,10 @@
       await loadConfig();
       await loadStatus();
       await loadLogs();
-      setInterval(loadStatus, 3000);
-      setInterval(loadLogs, 5000);
+      await loadRecentEvents();
+      connectWS();
+      setInterval(loadStatus, 5000);
+      setInterval(loadLogs, 7000);
     })();
   </script>
 </body>

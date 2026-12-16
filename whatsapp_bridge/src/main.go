@@ -1,24 +1,18 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"embed"
-	"encoding/binary"
 	"encoding/json"
 	"flag"
 	"fmt"
-	"io"
-	"math"
-	"mime"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -26,45 +20,13 @@ import (
 
 	_ "github.com/mattn/go-sqlite3"
 	"go.mau.fi/whatsmeow"
-	waProto "go.mau.fi/whatsmeow/binary/proto"
 	"go.mau.fi/whatsmeow/store/sqlstore"
-	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	waLog "go.mau.fi/whatsmeow/util/log"
-	"google.golang.org/protobuf/proto"
-	"rsc.io/qr"
 )
 
 //go:embed ui/index.html
 var uiFS embed.FS
-
-const maxDownloadBytes = 50 * 1024 * 1024 // 50 MB
-
-type AppConfig struct {
-	APIPort            int    `json:"api_port"`
-	BindHost           string `json:"bind_host"`
-	StoreDir           string `json:"store_dir"`
-	APIKey             string `json:"api_key"`
-	AllowCORS          bool   `json:"allow_cors"`
-	DefaultCountryCode string `json:"default_country_code"`
-	LogLevel           string `json:"log_level"`
-	AutoReconnect      bool   `json:"auto_reconnect"`
-	WatchdogSec        int    `json:"watchdog_interval_sec,omitempty"`
-}
-
-func defaultConfig() AppConfig {
-	return AppConfig{
-		APIPort:            8765,
-		BindHost:           "0.0.0.0",
-		StoreDir:           "./store",
-		APIKey:             "",
-		AllowCORS:          true,
-		DefaultCountryCode: "598",
-		LogLevel:           "info",
-		AutoReconnect:      true,
-		WatchdogSec:        15,
-	}
-}
 
 type RingLogger struct {
 	mu    sync.Mutex
@@ -98,65 +60,73 @@ func (r *RingLogger) Snapshot() []string {
 }
 
 type BridgeManager struct {
-	mu           sync.RWMutex
-	cfg          AppConfig
-	cfgPath      string
-	haManaged    bool
-	storeDir     string
-	container    *sqlstore.Container
-	client       *whatsmeow.Client
-	state        string
-	jid          string
-	qrCode       string
-	qrPNG        []byte
-	lastError    string
-	startedAt    time.Time
-	messagesSent uint64
-	logs         *RingLogger
-	restarting   bool
+	mu                sync.RWMutex
+	cfg               AppConfig
+	cfgPath           string
+	haManaged         bool
+	storeDir          string
+	container         *sqlstore.Container
+	client            *whatsmeow.Client
+	meta              *MetaStore
+	hub               *EventHub
+	bcast             *BroadcastQueue
+	state             string
+	jid               string
+	qrCode            string
+	qrPNG             []byte
+	pairCode          string
+	pairCodeExpiresAt time.Time
+	lastError         string
+	startedAt         time.Time
+	messagesSent      uint64
+	messagesReceived  uint64
+	messagesFailed    uint64
+	groupsCache       []ChatSummary
+	groupsFetchedAt   time.Time
+	logs              *RingLogger
+	restarting        bool
 }
 
-func NewBridgeManager(cfg AppConfig, cfgPath string, haManaged bool, storeDir string) *BridgeManager {
-	return &BridgeManager{
+func NewBridgeManager(cfg AppConfig, cfgPath string, haManaged bool, storeDir string, meta *MetaStore) *BridgeManager {
+	mgr := &BridgeManager{
 		cfg:       cfg,
 		cfgPath:   cfgPath,
 		haManaged: haManaged,
 		storeDir:  storeDir,
+		meta:      meta,
+		hub:       NewEventHub(),
 		state:     "starting",
 		startedAt: time.Now(),
-		logs:      NewRingLogger(250),
+		logs:      NewRingLogger(300),
+	}
+	mgr.bcast = NewBroadcastQueue(mgr)
+	return mgr
+}
+
+func (m *BridgeManager) Close() {
+	if m.bcast != nil {
+		m.bcast.Close()
+	}
+	if m.meta != nil {
+		_ = m.meta.Close()
+	}
+	m.mu.RLock()
+	cli := m.client
+	m.mu.RUnlock()
+	if cli != nil {
+		cli.Disconnect()
 	}
 }
 
 func (m *BridgeManager) setState(st, errMsg string) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.state = st
 	m.lastError = errMsg
-}
+	m.mu.Unlock()
 
-func (m *BridgeManager) setQR(code string) {
-	var png []byte
-	if code != "" {
-		c, err := qr.Encode(code, qr.M)
-		if err == nil {
-			png = c.PNG()
-		}
+	if m.hub != nil {
+		m.hub.Broadcast("status", defaultAccountID, m.statusSnapshot())
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.qrCode = code
-	m.qrPNG = png
-	if code != "" {
-		m.state = "qr_pending"
-	}
-}
-
-func (m *BridgeManager) clearQR() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.qrCode = ""
-	m.qrPNG = nil
 }
 
 func (m *BridgeManager) InitAndConnect() error {
@@ -213,8 +183,13 @@ func (m *BridgeManager) attachFreshClient() error {
 			m.state = "connected"
 			m.jid = jidStr
 			m.lastError = ""
+			m.pairCode = ""
+			m.pairCodeExpiresAt = time.Time{}
 			m.mu.Unlock()
 			m.logs.Add("info", fmt.Sprintf("Connected to WhatsApp as %s", jidStr))
+			if m.hub != nil {
+				m.hub.Broadcast("status", defaultAccountID, m.statusSnapshot())
+			}
 
 		case *events.Disconnected:
 			m.mu.RLock()
@@ -234,10 +209,18 @@ func (m *BridgeManager) attachFreshClient() error {
 			m.mu.Lock()
 			m.state = "logged_out"
 			m.jid = ""
+			m.pairCode = ""
+			m.pairCodeExpiresAt = time.Time{}
 			m.lastError = fmt.Sprintf("Logged out (%v)", v.Reason)
 			m.mu.Unlock()
 			m.logs.Add("warn", "Device logged out; clearing session and requesting new QR.")
+			if m.hub != nil {
+				m.hub.Broadcast("status", defaultAccountID, m.statusSnapshot())
+			}
 			go m.resetSessionForQR()
+
+		case *events.Message:
+			go m.handleIncomingMessage(client, v)
 		}
 	})
 
@@ -262,7 +245,7 @@ func (m *BridgeManager) connectClient(client *whatsmeow.Client) error {
 			m.setState("error", err.Error())
 			return err
 		}
-		m.logs.Add("info", "Waiting for QR code scan...")
+		m.logs.Add("info", "Waiting for QR code scan or 8-digit pairing code...")
 		go func() {
 			for evt := range qrChan {
 				switch evt.Event {
@@ -330,6 +313,10 @@ func (m *BridgeManager) resetSessionForQR() {
 		cli.Disconnect()
 	}
 	m.clearQR()
+	m.mu.Lock()
+	m.pairCode = ""
+	m.pairCodeExpiresAt = time.Time{}
+	m.mu.Unlock()
 	if err := m.attachFreshClient(); err != nil {
 		m.logs.Add("error", fmt.Sprintf("Failed to restart QR pairing: %v", err))
 	}
@@ -341,8 +328,6 @@ func (m *BridgeManager) IsConnected() bool {
 	m.mu.RUnlock()
 	return cli != nil && cli.IsConnected() && cli.IsLoggedIn()
 }
-
-var nonDigitRe = regexp.MustCompile(`[+\s\-().]+`)
 
 func sanitizeRecipient(raw string, defaultCC string) string {
 	val := strings.TrimSpace(raw)
@@ -362,166 +347,6 @@ func sanitizeRecipient(raw string, defaultCC string) string {
 		}
 	}
 	return digits
-}
-
-func (m *BridgeManager) sendMediaBytes(recipient, message, filename, mimeType string, mediaData []byte) (bool, string) {
-	m.mu.RLock()
-	cli := m.client
-	cc := m.cfg.DefaultCountryCode
-	m.mu.RUnlock()
-
-	if cli == nil || !cli.IsConnected() || !cli.IsLoggedIn() {
-		return false, "Not connected to WhatsApp"
-	}
-
-	target := sanitizeRecipient(recipient, cc)
-	if target == "" {
-		return false, "Recipient is empty"
-	}
-
-	var recipientJID types.JID
-	var err error
-	if strings.Contains(target, "@") {
-		recipientJID, err = types.ParseJID(target)
-		if err != nil {
-			return false, fmt.Sprintf("Invalid JID: %v", err)
-		}
-	} else {
-		recipientJID = types.JID{User: target, Server: "s.whatsapp.net"}
-	}
-
-	msg := &waProto.Message{}
-	if len(mediaData) > 0 {
-		cleanName := filepath.Base(strings.ReplaceAll(strings.TrimSpace(filename), "\\", "/"))
-		if cleanName == "." || cleanName == "/" || cleanName == "" {
-			cleanName = "archivo"
-		}
-		ext := strings.ToLower(filepath.Ext(cleanName))
-		if mimeType == "" {
-			mimeType = mime.TypeByExtension(ext)
-		}
-		baseMime := strings.ToLower(strings.TrimSpace(strings.Split(mimeType, ";")[0]))
-
-		var waType whatsmeow.MediaType
-		switch {
-		case ext == ".jpg" || ext == ".jpeg" || baseMime == "image/jpeg":
-			waType, baseMime = whatsmeow.MediaImage, "image/jpeg"
-		case ext == ".png" || baseMime == "image/png":
-			waType, baseMime = whatsmeow.MediaImage, "image/png"
-		case ext == ".webp" || baseMime == "image/webp":
-			waType, baseMime = whatsmeow.MediaImage, "image/webp"
-		case ext == ".gif" || baseMime == "image/gif":
-			waType, baseMime = whatsmeow.MediaImage, "image/gif"
-		case ext == ".mp4" || baseMime == "video/mp4":
-			waType, baseMime = whatsmeow.MediaVideo, "video/mp4"
-		case ext == ".ogg" || baseMime == "audio/ogg":
-			waType, baseMime = whatsmeow.MediaAudio, "audio/ogg; codecs=opus"
-		default:
-			waType = whatsmeow.MediaDocument
-			if ext == ".pdf" || baseMime == "" {
-				if ext == ".pdf" {
-					baseMime = "application/pdf"
-				} else {
-					baseMime = "application/octet-stream"
-				}
-			}
-		}
-
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		resp, err := cli.Upload(ctx, mediaData, waType)
-		cancel()
-		if err != nil {
-			return false, fmt.Sprintf("Media upload failed: %v", err)
-		}
-
-		switch waType {
-		case whatsmeow.MediaImage:
-			msg.ImageMessage = &waProto.ImageMessage{
-				Caption:       proto.String(message),
-				Mimetype:      proto.String(baseMime),
-				URL:           &resp.URL,
-				DirectPath:    &resp.DirectPath,
-				MediaKey:      resp.MediaKey,
-				FileEncSHA256: resp.FileEncSHA256,
-				FileSHA256:    resp.FileSHA256,
-				FileLength:    &resp.FileLength,
-			}
-		case whatsmeow.MediaVideo:
-			msg.VideoMessage = &waProto.VideoMessage{
-				Caption:       proto.String(message),
-				Mimetype:      proto.String(baseMime),
-				URL:           &resp.URL,
-				DirectPath:    &resp.DirectPath,
-				MediaKey:      resp.MediaKey,
-				FileEncSHA256: resp.FileEncSHA256,
-				FileSHA256:    resp.FileSHA256,
-				FileLength:    &resp.FileLength,
-			}
-		case whatsmeow.MediaAudio:
-			secs, wf := analyzeOggLight(mediaData)
-			msg.AudioMessage = &waProto.AudioMessage{
-				Mimetype:      proto.String(baseMime),
-				URL:           &resp.URL,
-				DirectPath:    &resp.DirectPath,
-				MediaKey:      resp.MediaKey,
-				FileEncSHA256: resp.FileEncSHA256,
-				FileSHA256:    resp.FileSHA256,
-				FileLength:    &resp.FileLength,
-				Seconds:       proto.Uint32(secs),
-				PTT:           proto.Bool(true),
-				Waveform:      wf,
-			}
-		default:
-			msg.DocumentMessage = &waProto.DocumentMessage{
-				Title:         proto.String(cleanName),
-				FileName:      proto.String(cleanName),
-				Caption:       proto.String(message),
-				Mimetype:      proto.String(baseMime),
-				URL:           &resp.URL,
-				DirectPath:    &resp.DirectPath,
-				MediaKey:      resp.MediaKey,
-				FileEncSHA256: resp.FileEncSHA256,
-				FileSHA256:    resp.FileSHA256,
-				FileLength:    &resp.FileLength,
-			}
-		}
-	} else {
-		msg.Conversation = proto.String(message)
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	_, err = cli.SendMessage(ctx, recipientJID, msg)
-	cancel()
-	if err != nil {
-		return false, fmt.Sprintf("SendMessage failed: %v", err)
-	}
-
-	m.mu.Lock()
-	m.messagesSent++
-	m.mu.Unlock()
-	m.logs.Add("info", fmt.Sprintf("Sent message to %s (media=%v)", target, len(mediaData) > 0))
-	return true, fmt.Sprintf("Message sent to %s", target)
-}
-
-func analyzeOggLight(oggData []byte) (uint32, []byte) {
-	waveform := make([]byte, 64)
-	for i := range waveform {
-		pos := float64(i) / 64.0
-		val := 35.0*math.Sin(pos*math.Pi*8) + 30.0 + float64((i*17)%30)
-		if val > 100 {
-			val = 100
-		}
-		waveform[i] = byte(val)
-	}
-	if len(oggData) > 4 && string(oggData[:4]) == "OggS" {
-		// Rough fallback duration (~16kbps Opus)
-		sec := uint32(len(oggData) / 2000)
-		if sec < 1 {
-			sec = 5
-		}
-		return sec, waveform
-	}
-	return 15, waveform
 }
 
 func getLANIPs() []string {
@@ -555,21 +380,55 @@ func writeJSON(w http.ResponseWriter, code int, v interface{}) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func (m *BridgeManager) checkAPIKey(r *http.Request) bool {
+func (m *BridgeManager) statusSnapshot() map[string]interface{} {
+	conn := m.IsConnected()
 	m.mu.RLock()
-	key := strings.TrimSpace(m.cfg.APIKey)
+	st := m.state
+	jid := m.jid
+	qrPend := m.qrCode != "" && !conn
+	lastErr := m.lastError
+	port := m.cfg.APIPort
+	sent := m.messagesSent
+	recv := m.messagesReceived
+	failed := m.messagesFailed
+	mode := "desktop"
+	if m.haManaged {
+		mode = "ha_addon"
+	}
+	uptime := int(time.Since(m.startedAt).Seconds())
+	pCode := m.pairCode
+	pExp := m.pairCodeExpiresAt
 	m.mu.RUnlock()
-	if key == "" {
-		return true
+
+	wsClients := 0
+	if m.hub != nil {
+		wsClients = m.hub.ClientCount()
 	}
-	if r.Header.Get("X-API-Key") == key {
-		return true
+
+	out := map[string]interface{}{
+		"ok":                true,
+		"version":           bridgeVersion,
+		"account_id":        defaultAccountID,
+		"connected":         conn,
+		"bridge":            conn,
+		"qr_pending":        qrPend,
+		"state":             st,
+		"jid":               jid,
+		"last_error":        lastErr,
+		"api_port":          port,
+		"lan_ips":           getLANIPs(),
+		"uptime_sec":        uptime,
+		"messages_sent":     sent,
+		"messages_received": recv,
+		"messages_failed":   failed,
+		"ws_clients":        wsClients,
+		"mode":              mode,
 	}
-	auth := strings.TrimSpace(r.Header.Get("Authorization"))
-	if strings.HasPrefix(strings.ToLower(auth), "bearer ") && strings.TrimSpace(auth[7:]) == key {
-		return true
+	if !conn && pCode != "" && time.Now().Before(pExp) {
+		out["pair_code"] = pCode
+		out["pair_code_expires_sec"] = int(time.Until(pExp).Seconds())
 	}
-	return false
+	return out
 }
 
 func (m *BridgeManager) withCORS(next http.Handler) http.Handler {
@@ -609,6 +468,7 @@ func (m *BridgeManager) buildMux() http.Handler {
 	mux.HandleFunc("/", serveUI)
 	mux.HandleFunc("/admin", serveUI)
 
+	// Public lightweight healthcheck (v1.0 backward-compatible contract)
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		conn := m.IsConnected()
 		m.mu.RLock()
@@ -634,86 +494,89 @@ func (m *BridgeManager) buildMux() http.Handler {
 			"uptime_sec": uptime,
 			"mode":       mode,
 			"service":    "whatsapp-bridge-studio",
+			"version":    bridgeVersion,
+			"account_id": defaultAccountID,
 		})
 	})
 
 	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
-		conn := m.IsConnected()
-		m.mu.RLock()
-		st := m.state
-		jid := m.jid
-		qrPend := m.qrCode != "" && !conn
-		lastErr := m.lastError
-		port := m.cfg.APIPort
-		sent := m.messagesSent
-		mode := "desktop"
-		if m.haManaged {
-			mode = "ha_addon"
-		}
-		uptime := int(time.Since(m.startedAt).Seconds())
-		m.mu.RUnlock()
-
-		writeJSON(w, http.StatusOK, map[string]interface{}{
-			"ok":            true,
-			"connected":     conn,
-			"bridge":        conn,
-			"qr_pending":    qrPend,
-			"state":         st,
-			"jid":           jid,
-			"last_error":    lastErr,
-			"api_port":      port,
-			"lan_ips":       getLANIPs(),
-			"uptime_sec":    uptime,
-			"messages_sent": sent,
-			"mode":          mode,
-		})
-	})
-
-	serveQR := func(w http.ResponseWriter, r *http.Request) {
-		m.mu.RLock()
-		png := m.qrPNG
-		conn := m.client != nil && m.client.IsConnected() && m.client.IsLoggedIn()
-		m.mu.RUnlock()
-		if conn || len(png) == 0 {
-			w.WriteHeader(http.StatusNoContent)
+		if !m.checkAPIKey(r, false) {
+			writeJSON(w, http.StatusUnauthorized, map[string]interface{}{"ok": false, "details": "Invalid or missing API Key"})
 			return
 		}
-		w.Header().Set("Content-Type", "image/png")
-		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write(png)
-	}
-	mux.HandleFunc("/qr.png", serveQR)
-	mux.HandleFunc("/api/qr.png", serveQR)
+		writeJSON(w, http.StatusOK, m.statusSnapshot())
+	})
+
+	mux.HandleFunc("/qr.png", m.serveQRHandler)
+	mux.HandleFunc("/api/qr.png", m.serveQRHandler)
+	mux.HandleFunc("/api/pair-phone", m.handlePairPhone)
+	mux.HandleFunc("/api/ws", m.HandleWS)
 
 	mux.HandleFunc("/api/logs", func(w http.ResponseWriter, r *http.Request) {
+		if !m.checkAPIKey(r, false) {
+			writeJSON(w, http.StatusUnauthorized, map[string]interface{}{"ok": false, "details": "Invalid or missing API Key"})
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "lines": m.logs.Snapshot()})
 	})
 
+	mux.HandleFunc("/api/events", func(w http.ResponseWriter, r *http.Request) {
+		if !m.checkAPIKey(r, false) {
+			writeJSON(w, http.StatusUnauthorized, map[string]interface{}{"ok": false, "details": "Invalid or missing API Key"})
+			return
+		}
+		limit := 50
+		if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
+			if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 200 {
+				limit = n
+			}
+		}
+		eventsList, err := m.meta.ListRecentEvents(limit)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"ok": false, "details": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "events": eventsList})
+	})
+
 	mux.HandleFunc("/api/config", func(w http.ResponseWriter, r *http.Request) {
+		if !m.checkAPIKey(r, false) {
+			writeJSON(w, http.StatusUnauthorized, map[string]interface{}{"ok": false, "details": "Invalid or missing API Key"})
+			return
+		}
 		if r.Method == http.MethodGet {
 			m.mu.RLock()
 			c := m.cfg
 			ha := m.haManaged
 			m.mu.RUnlock()
 			writeJSON(w, http.StatusOK, map[string]interface{}{
-				"api_port":             c.APIPort,
-				"bind_host":            c.BindHost,
-				"store_dir":            c.StoreDir,
-				"allow_cors":           c.AllowCORS,
-				"default_country_code": c.DefaultCountryCode,
-				"log_level":            c.LogLevel,
-				"auto_reconnect":       c.AutoReconnect,
-				"has_api_key":          strings.TrimSpace(c.APIKey) != "",
-				"ha_managed":           ha,
+				"api_port":               c.APIPort,
+				"bind_host":              c.BindHost,
+				"store_dir":              c.StoreDir,
+				"require_api_key":        c.RequireAPIKey,
+				"allow_cors":             c.AllowCORS,
+				"default_country_code":   c.DefaultCountryCode,
+				"log_level":              c.LogLevel,
+				"auto_reconnect":         c.AutoReconnect,
+				"incoming_messages_mode": c.IncomingMessagesMode,
+				"incoming_log_level":     c.IncomingLogLevel,
+				"detect_own_messages":    c.DetectOwnMessages,
+				"allowed_groups":         c.AllowedGroups,
+				"allowed_numbers":        c.AllowedNumbers,
+				"media_download_path":    c.MediaDownloadPath,
+				"media_max_mb":           c.MediaMaxMB,
+				"media_retention_days":   c.MediaRetentionDays,
+				"webhook_url":            c.WebhookURL,
+				"has_webhook_secret":     strings.TrimSpace(c.WebhookSecret) != "",
+				"typing_simulation":      c.TypingSimulation,
+				"broadcast_delay_ms":     c.BroadcastDelayMs,
+				"has_api_key":            strings.TrimSpace(c.APIKey) != "",
+				"ha_managed":             ha,
 			})
 			return
 		}
 		if r.Method != http.MethodPost {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		if !m.checkAPIKey(r) {
-			writeJSON(w, http.StatusUnauthorized, map[string]interface{}{"ok": false, "details": "Invalid API Key"})
 			return
 		}
 		m.mu.RLock()
@@ -749,8 +612,64 @@ func (m *BridgeManager) buildMux() http.Handler {
 		if v, ok := req["auto_reconnect"].(bool); ok {
 			updated.AutoReconnect = v
 		}
+		if v, ok := req["require_api_key"].(bool); ok {
+			updated.RequireAPIKey = v
+		}
 		if v, ok := req["api_key"].(string); ok {
 			updated.APIKey = strings.TrimSpace(v)
+		}
+		if v, ok := req["incoming_messages_mode"].(string); ok {
+			updated.IncomingMessagesMode = v
+		}
+		if v, ok := req["incoming_log_level"].(string); ok {
+			updated.IncomingLogLevel = v
+		}
+		if v, ok := req["detect_own_messages"].(bool); ok {
+			updated.DetectOwnMessages = v
+		}
+		if v, ok := req["media_download_path"].(string); ok {
+			updated.MediaDownloadPath = v
+		}
+		if v, ok := req["media_max_mb"].(float64); ok {
+			updated.MediaMaxMB = int(v)
+		}
+		if v, ok := req["media_retention_days"].(float64); ok {
+			updated.MediaRetentionDays = int(v)
+		}
+		if v, ok := req["webhook_url"].(string); ok {
+			updated.WebhookURL = strings.TrimSpace(v)
+		}
+		if v, ok := req["webhook_secret"].(string); ok && v != "" {
+			updated.WebhookSecret = v
+		}
+		if v, ok := req["typing_simulation"].(bool); ok {
+			updated.TypingSimulation = v
+		}
+		if v, ok := req["broadcast_delay_ms"].(float64); ok {
+			updated.BroadcastDelayMs = int(v)
+		}
+		if v, ok := req["allowed_groups"].([]interface{}); ok {
+			arr := make([]string, 0, len(v))
+			for _, it := range v {
+				if s, ok := it.(string); ok && strings.TrimSpace(s) != "" {
+					arr = append(arr, strings.TrimSpace(s))
+				}
+			}
+			updated.AllowedGroups = arr
+		}
+		if v, ok := req["allowed_numbers"].([]interface{}); ok {
+			arr := make([]string, 0, len(v))
+			for _, it := range v {
+				if s, ok := it.(string); ok && strings.TrimSpace(s) != "" {
+					arr = append(arr, strings.TrimSpace(s))
+				}
+			}
+			updated.AllowedNumbers = arr
+		}
+
+		if err := validateConfig(&updated); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": err.Error()})
+			return
 		}
 
 		restartReq := updated.APIPort != cur.APIPort || updated.BindHost != cur.BindHost
@@ -771,6 +690,10 @@ func (m *BridgeManager) buildMux() http.Handler {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		if !m.checkAPIKey(r, false) {
+			writeJSON(w, http.StatusUnauthorized, map[string]interface{}{"ok": false, "details": "Invalid or missing API Key"})
+			return
+		}
 		go func() {
 			m.mu.RLock()
 			cli := m.client
@@ -789,133 +712,34 @@ func (m *BridgeManager) buildMux() http.Handler {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		if !m.checkAPIKey(r, false) {
+			writeJSON(w, http.StatusUnauthorized, map[string]interface{}{"ok": false, "details": "Invalid or missing API Key"})
+			return
+		}
 		go m.resetSessionForQR()
 		writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true})
 	})
 
-	mux.HandleFunc("/api/ha-send", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		if !m.checkAPIKey(r) {
-			writeJSON(w, http.StatusUnauthorized, map[string]interface{}{"ok": false, "details": "Invalid or missing API Key"})
-			return
-		}
-		var req struct {
-			Recipient string `json:"recipient"`
-			Message   string `json:"message"`
-			MediaURL  string `json:"media_url"`
-			Filename  string `json:"filename"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "Invalid JSON body"})
-			return
-		}
-		if strings.TrimSpace(req.Recipient) == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "recipient is required"})
-			return
-		}
-		if strings.TrimSpace(req.Message) == "" && strings.TrimSpace(req.MediaURL) == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "message or media_url is required"})
-			return
-		}
-
-		var mediaBytes []byte
-		var mimeType string
-		filename := strings.TrimSpace(req.Filename)
-
-		if rawURL := strings.TrimSpace(req.MediaURL); rawURL != "" {
-			u, err := url.Parse(rawURL)
-			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-				writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "Invalid media_url"})
-				return
-			}
-			hc := &http.Client{
-				Timeout:   60 * time.Second,
-				Transport: &http.Transport{Proxy: nil},
-			}
-			resp, err := hc.Get(rawURL)
-			if err != nil {
-				writeJSON(w, http.StatusBadGateway, map[string]interface{}{"ok": false, "details": fmt.Sprintf("Failed to download media_url: %v", err)})
-				return
-			}
-			defer resp.Body.Close()
-			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-				writeJSON(w, http.StatusBadGateway, map[string]interface{}{"ok": false, "details": fmt.Sprintf("media_url returned HTTP %d", resp.StatusCode)})
-				return
-			}
-			data, err := io.ReadAll(io.LimitReader(resp.Body, maxDownloadBytes+1))
-			if err != nil {
-				writeJSON(w, http.StatusBadGateway, map[string]interface{}{"ok": false, "details": fmt.Sprintf("Failed reading media_url: %v", err)})
-				return
-			}
-			if len(data) > maxDownloadBytes {
-				writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "media_url exceeds 50MB limit"})
-				return
-			}
-			mediaBytes = data
-			mimeType = resp.Header.Get("Content-Type")
-			if filename == "" {
-				filename = filepath.Base(u.Path)
-			}
-		}
-
-		ok, info := m.sendMediaBytes(req.Recipient, req.Message, filename, mimeType, mediaBytes)
-		if !ok {
-			writeJSON(w, http.StatusBadGateway, map[string]interface{}{"ok": false, "details": info})
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]interface{}{
-			"ok": true,
-			"details": map[string]interface{}{
-				"message":    info,
-				"media_sent": len(mediaBytes) > 0,
-				"filename":   filename,
-				"bytes":      len(mediaBytes),
-			},
-		})
-	})
-
-	mux.HandleFunc("/api/send", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		if !m.checkAPIKey(r) {
-			writeJSON(w, http.StatusUnauthorized, map[string]interface{}{"success": false, "message": "Unauthorized"})
-			return
-		}
-		var req struct {
-			Recipient string `json:"recipient"`
-			Message   string `json:"message"`
-			MediaPath string `json:"media_path,omitempty"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "Invalid JSON", http.StatusBadRequest)
-			return
-		}
-		var mediaBytes []byte
-		var filename string
-		if strings.TrimSpace(req.MediaPath) != "" {
-			data, err := os.ReadFile(req.MediaPath)
-			if err != nil {
-				writeJSON(w, http.StatusOK, map[string]interface{}{"success": false, "message": err.Error()})
-				return
-			}
-			mediaBytes = data
-			filename = filepath.Base(strings.ReplaceAll(req.MediaPath, "\\", "/"))
-		}
-		ok, info := m.sendMediaBytes(req.Recipient, req.Message, filename, "", mediaBytes)
-		writeJSON(w, http.StatusOK, map[string]interface{}{"success": ok, "message": info})
-	})
+	// Outbound & Group endpoints
+	mux.HandleFunc("/api/ha-send", m.handleHASend)
+	mux.HandleFunc("/api/send", m.handleSend)
+	mux.HandleFunc("/api/groups", m.handleGroups)
+	mux.HandleFunc("/api/group/subject", m.handleGroupSubject)
+	mux.HandleFunc("/api/group/picture", m.handleGroupPicture)
+	mux.HandleFunc("/api/poll", m.handlePoll)
+	mux.HandleFunc("/api/react", m.handleReact)
+	mux.HandleFunc("/api/edit", m.handleEdit)
+	mux.HandleFunc("/api/revoke", m.handleRevoke)
+	mux.HandleFunc("/api/event", m.handleEventSend)
+	mux.HandleFunc("/api/location", m.handleLocation)
+	mux.HandleFunc("/api/contact", m.handleContact)
+	mux.HandleFunc("/api/mark-read", m.handleMarkRead)
+	mux.HandleFunc("/api/broadcast", m.handleBroadcast)
+	mux.HandleFunc("/api/jobs", m.handleJobs)
+	mux.HandleFunc("/api/jobs/", m.handleJobs)
 
 	return m.withCORS(mux)
 }
-
-// Keep unused imports clean if needed
-var _ = bytes.Compare
-var _ = binary.LittleEndian
 
 func main() {
 	cfgFlag := flag.String("config", "", "Path to desktop config.json")
@@ -941,6 +765,11 @@ func main() {
 		}
 	}
 
+	if err := validateConfig(&cfg); err != nil {
+		fmt.Fprintf(os.Stderr, "[FATAL] Invalid configuration: %v\n", err)
+		os.Exit(1)
+	}
+
 	storeDir := cfg.StoreDir
 	if *storeFlag != "" {
 		storeDir = *storeFlag
@@ -949,8 +778,18 @@ func main() {
 		storeDir = "./store"
 	}
 
-	mgr := NewBridgeManager(cfg, *cfgFlag, haManaged, storeDir)
-	mgr.logs.Add("info", fmt.Sprintf("Starting WhatsApp Bridge Studio (port=%d, ha=%v, store=%s)", cfg.APIPort, haManaged, storeDir))
+	metaPath := filepath.Join(storeDir, "bridge_meta.db")
+	meta, err := OpenMetaStore(metaPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[FATAL] Failed opening metadata store %s: %v\n", metaPath, err)
+		os.Exit(1)
+	}
+
+	mgr := NewBridgeManager(cfg, *cfgFlag, haManaged, storeDir, meta)
+	mgr.logs.Add("info", fmt.Sprintf("Starting WhatsApp Bridge Studio v%s (port=%d, ha=%v, store=%s)", bridgeVersion, cfg.APIPort, haManaged, storeDir))
+
+	stopRetention := make(chan struct{})
+	go mgr.startRetentionLoop(stopRetention)
 
 	if err := mgr.InitAndConnect(); err != nil {
 		mgr.logs.Add("error", fmt.Sprintf("Init failed: %v", err))
@@ -975,13 +814,9 @@ func main() {
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	<-sigCh
 	mgr.logs.Add("info", "Shutting down gracefully...")
+	close(stopRetention)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(ctx)
-	mgr.mu.RLock()
-	cli := mgr.client
-	mgr.mu.RUnlock()
-	if cli != nil {
-		cli.Disconnect()
-	}
+	mgr.Close()
 }

@@ -1,10 +1,13 @@
 configuration:
   api_port:
-    name: "Puerto HTTP API"
-    description: "Puerto de escucha del servidor HTTP para /health, /api/ha-send y la interfaz web."
+    name: "Puerto HTTP/WS API"
+    description: "Puerto de escucha del servidor HTTP/WebSocket para /health, /api/ws, /api/ha-send y la interfaz web."
   api_key:
-    name: "API Key (opcional)"
-    description: "Si se define, los pedidos a /api/ha-send y /api/send deben incluir cabecera X-API-Key o Authorization: Bearer."
+    name: "API Key (recomendada ≥ 16 caracteres)"
+    description: "Clave secreta exigida en X-API-Key o Authorization: Bearer para todos los endpoints /api/*. Las peticiones desde HA Ingress están autorizadas automáticamente."
+  require_api_key:
+    name: "Exigir API Key obligatoria"
+    description: "Si se activa, el puente no iniciará si api_key está vacía o tiene menos de 16 caracteres."
   allow_cors:
     name: "Habilitar CORS + Red Privada"
     description: "Permite que portales web locales de Home Assistant (como Astrology Studio) envíen directo desde el navegador."
@@ -17,3 +20,39 @@ configuration:
   auto_reconnect:
     name: "Reconexión automática"
     description: "Reintenta reconectar automáticamente el WebSocket de WhatsApp ante microcortes."
+  incoming_messages_mode:
+    name: "Modo de mensajes entrantes"
+    description: "Controla qué mensajes entrantes se procesan y emiten por WebSocket/Webhook (all, disabled, groups_only, numbers_only)."
+  incoming_log_level:
+    name: "Nivel de log para mensajes entrantes"
+    description: "FULL registra payload completo, COMPACT solo remitente/tipo y NONE omite el log de entrantes."
+  detect_own_messages:
+    name: "Detectar mensajes propios en grupos"
+    description: "Si se activa, los mensajes enviados desde tu propio teléfono o WhatsApp Web en grupos también disparan eventos."
+  allowed_groups:
+    name: "Grupos permitidos (filtro opcional)"
+    description: "Lista de nombres o IDs de grupos/canales permitidos para eventos entrantes."
+  allowed_numbers:
+    name: "Números permitidos (filtro opcional)"
+    description: "Lista de teléfonos (código país + número sin '+') permitidos para mensajes entrantes."
+  media_download_path:
+    name: "Carpeta de descarga de medios entrantes"
+    description: "Ruta donde guardar fotos/audios/documentos recibidos (ej. /media/whatsapp). Nunca uses /config/www."
+  media_max_mb:
+    name: "Tamaño máximo por adjunto entrante (MB)"
+    description: "Límite de descarga automática para archivos recibidos (entre 1 y 100 MB)."
+  media_retention_days:
+    name: "Días de retención de medios"
+    description: "Borra automáticamente archivos recibidos más antiguos que N días (0 desactiva la limpieza)."
+  webhook_url:
+    name: "Webhook URL opcional"
+    description: "URL HTTP/HTTPS donde reenviar eventos entrantes por POST JSON además del WebSocket /api/ws."
+  webhook_secret:
+    name: "Secreto HMAC del Webhook"
+    description: "Opcional. Firma los POST del webhook con cabecera X-WA-Signature: sha256=..."
+  typing_simulation:
+    name: "Simular 'escribiendo...' antes de enviar"
+    description: "Muestra brevemente estado escribiendo/grabando (1-2 s) antes de cada envío para reducir riesgo de bloqueo."
+  broadcast_delay_ms:
+    name: "Espera base en difusiones (ms)"
+    description: "Pausa base entre destinatarios en /api/broadcast con jitter aleatorio ±40%."

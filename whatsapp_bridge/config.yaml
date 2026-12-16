@@ -1,7 +1,7 @@
 name: "WhatsApp Bridge Studio"
-version: "1.0.0"
+version: "1.1.0"
 slug: "whatsapp_bridge"
-description: "Puente ultraligero de WhatsApp (Go/whatsmeow) con vinculación QR por Ingress, logs en vivo y envío de PDF/PNG desde Home Assistant."
+description: "Puente ultraligero de WhatsApp (Go/whatsmeow) bidireccional con QR o código de 8 dígitos, grupos, encuestas, WebSocket en vivo y envío multimedia desde Home Assistant."
 url: "https://github.com/dariogemi/ha-whatsapp-bridge-app"
 image: "ghcr.io/dariogemi/whatsapp-bridge-{arch}"
 arch:
@@ -18,22 +18,54 @@ panel_title: "WhatsApp Bridge"
 ports:
   "8765/tcp": 8765
 ports_description:
-  "8765/tcp": "Puerto HTTP API (/health, /api/ha-send, /api/send y panel web)"
+  "8765/tcp": "Puerto HTTP/WebSocket API (/health, /api/ws, /api/ha-send y panel Studio)"
 map:
   - type: data
     path: /data
     read_only: false
+  - type: media
+    read_only: false
+  - type: share
+    read_only: true
 options:
   api_port: 8765
   api_key: ""
+  require_api_key: false
   allow_cors: true
   default_country_code: "598"
   log_level: "info"
   auto_reconnect: true
+  incoming_messages_mode: "all"
+  incoming_log_level: "COMPACT"
+  detect_own_messages: false
+  allowed_groups: []
+  allowed_numbers: []
+  media_download_path: ""
+  media_max_mb: 25
+  media_retention_days: 14
+  webhook_url: ""
+  webhook_secret: ""
+  typing_simulation: false
+  broadcast_delay_ms: 1500
 schema:
   api_port: "port"
   api_key: "password?"
+  require_api_key: "bool"
   allow_cors: "bool"
   default_country_code: "str"
   log_level: "list(debug|info|warn|error)"
   auto_reconnect: "bool"
+  incoming_messages_mode: "list(all|disabled|groups_only|numbers_only)"
+  incoming_log_level: "list(FULL|COMPACT|NONE)"
+  detect_own_messages: "bool"
+  allowed_groups:
+    - "str"
+  allowed_numbers:
+    - "str"
+  media_download_path: "str?"
+  media_max_mb: "int(1,100)"
+  media_retention_days: "int(0,365)"
+  webhook_url: "url?"
+  webhook_secret: "password?"
+  typing_simulation: "bool"
+  broadcast_delay_ms: "int(250,15000)"
