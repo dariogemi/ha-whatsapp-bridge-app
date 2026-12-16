@@ -431,12 +431,16 @@ func (m *BridgeManager) handleIncomingMessage(cli *whatsmeow.Client, evt *events
 		if cfg.IncomingLogLevel != "NONE" {
 			m.logs.Add("info", fmt.Sprintf("[REACTION] sender=%s emoji=%q target=%s", senderPhone, react.GetText(), react.GetKey().GetID()))
 		}
+		if m.meta != nil {
+			_ = m.meta.RecordReaction(m.AccountID(), evt.Info.Chat.String(), react.GetKey().GetID(), senderPhone, react.GetText())
+		}
 		m.emitInboundEvent("reaction_received", payload)
 		return
 	}
 
 	chatName := m.resolveChatName(ctx, evt.Info.Chat)
-	if !shouldProcessIncoming(IncomingFilterMeta{
+	body := extractMessageBody(evt.Message)
+	allowedForAutomation := shouldProcessIncoming(IncomingFilterMeta{
 		Mode:              cfg.IncomingMessagesMode,
 		AllowedGroups:     cfg.AllowedGroups,
 		AllowedNumbers:    cfg.AllowedNumbers,
@@ -448,20 +452,91 @@ func (m *BridgeManager) handleIncomingMessage(cli *whatsmeow.Client, evt *events
 		SenderPhone:       senderPhone,
 		ChatName:          chatName,
 		GroupID:           groupID,
-	}) {
+	})
+	if !allowedForAutomation && !evt.Info.IsFromMe {
 		return
 	}
 
-	body := extractMessageBody(evt.Message)
-	mediaPath, mediaFilename, mediaMime, hasMedia := m.downloadIncomingMedia(ctx, cli, string(evt.Info.ID), evt.Message, cfg)
+	mediaPath, mediaFilename, mediaMime, hasMedia := "", "", "", false
+	if allowedForAutomation || evt.Info.IsFromMe {
+		mediaPath, mediaFilename, mediaMime, hasMedia = m.downloadIncomingMedia(ctx, cli, string(evt.Info.ID), evt.Message, cfg)
+	}
 
 	msgType := "text"
 	if hasMedia {
 		msgType = "media"
+		lowMime := strings.ToLower(mediaMime)
+		switch {
+		case strings.HasPrefix(lowMime, "image/"):
+			msgType = "image"
+		case strings.HasPrefix(lowMime, "video/"):
+			msgType = "video"
+		case strings.HasPrefix(lowMime, "audio/"):
+			msgType = "audio"
+		default:
+			msgType = "document"
+		}
 	} else if evt.Message.GetLocationMessage() != nil {
 		msgType = "location"
 	} else if evt.Message.GetContactMessage() != nil {
 		msgType = "contact"
+	}
+
+	replyToID := ""
+	if ext := evt.Message.GetExtendedTextMessage(); ext != nil && ext.GetContextInfo() != nil {
+		replyToID = ext.GetContextInfo().GetStanzaID()
+	}
+
+	if m.meta != nil {
+		_ = m.meta.UpsertChatMessage(StoredChatMessage{
+			AccountID:     m.AccountID(),
+			MessageID:     string(evt.Info.ID),
+			ChatJID:       evt.Info.Chat.String(),
+			Sender:        senderPhone,
+			SenderName:    evt.Info.PushName,
+			Body:          body,
+			MsgType:       msgType,
+			FromMe:        evt.Info.IsFromMe,
+			Timestamp:     evt.Info.Timestamp.Unix(),
+			HasMedia:      hasMedia,
+			MediaPath:     mediaPath,
+			MediaFilename: mediaFilename,
+			MediaMimetype: mediaMime,
+			ReplyToID:     replyToID,
+			ChatName:      chatName,
+			IsGroup:       isGroup,
+			IsChannel:     isChannel,
+		})
+	}
+
+	if !allowedForAutomation {
+		// Mirror messages sent from the linked phone into the live dashboard without firing automations
+		if evt.Info.IsFromMe && m.hub != nil {
+			mirrorPayload := map[string]interface{}{
+				"message_id":  string(evt.Info.ID),
+				"chat_jid":    evt.Info.Chat.String(),
+				"from":        evt.Info.Chat.String(),
+				"body":        body,
+				"type":        msgType,
+				"sender":      senderPhone,
+				"sender_name": evt.Info.PushName,
+				"is_group":    isGroup,
+				"is_channel":  isChannel,
+				"chat_name":   chatName,
+				"from_me":     true,
+				"timestamp":   evt.Info.Timestamp.Unix(),
+				"has_media":   hasMedia,
+			}
+			if mediaFilename != "" {
+				mirrorPayload["media_filename"] = mediaFilename
+				mirrorPayload["media_mimetype"] = mediaMime
+			}
+			if mediaPath != "" {
+				mirrorPayload["media_id"] = string(evt.Info.ID)
+			}
+			m.hub.Broadcast("message_sent", m.AccountID(), mirrorPayload)
+		}
+		return
 	}
 
 	var author interface{} = nil
@@ -471,6 +546,7 @@ func (m *BridgeManager) handleIncomingMessage(cli *whatsmeow.Client, evt *events
 
 	payload := map[string]interface{}{
 		"message_id":  string(evt.Info.ID),
+		"chat_jid":    evt.Info.Chat.String(),
 		"from":        evt.Info.Chat.String(),
 		"to":          cli.Store.GetJID().String(),
 		"body":        body,
@@ -486,10 +562,16 @@ func (m *BridgeManager) handleIncomingMessage(cli *whatsmeow.Client, evt *events
 		"timestamp":   evt.Info.Timestamp.Unix(),
 		"has_media":   hasMedia,
 	}
-	if mediaPath != "" {
-		payload["media_path"] = mediaPath
+	if replyToID != "" {
+		payload["reply_to"] = replyToID
+	}
+	if mediaFilename != "" {
 		payload["media_filename"] = mediaFilename
 		payload["media_mimetype"] = mediaMime
+	}
+	if mediaPath != "" {
+		payload["media_path"] = mediaPath
+		payload["media_id"] = string(evt.Info.ID)
 	}
 
 	m.mu.Lock()

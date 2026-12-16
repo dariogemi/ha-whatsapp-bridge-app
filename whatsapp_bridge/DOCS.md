@@ -6,7 +6,7 @@
     Powered by native Go (<code>whatsmeow</code>) · ~30 MB RAM · Zero Chromium · Zero Cloud Fees
   </p>
   <p>
-    <img src="https://img.shields.io/badge/Bridge%20&%20HACS-2.1.1-gold.svg" alt="Version 2.1.1" />
+    <img src="https://img.shields.io/badge/Bridge%20&%20HACS-2.2.0-gold.svg" alt="Version 2.2.0" />
     <img src="https://img.shields.io/badge/RAM-~30%20MB-34d399.svg" alt="~30 MB RAM" />
     <img src="https://img.shields.io/badge/Arch-aarch64%20%7C%20amd64%20%7C%20armv7-blue.svg" alt="Architectures" />
     <img src="https://img.shields.io/badge/Home%20Assistant-Ingress%20Ready-41BDF5.svg" alt="Ingress Ready" />
@@ -307,8 +307,11 @@ action:
 | `GET` | `/api/groups` | List joined groups & subscribed channels (`?refresh=true` bypasses 60s cache). |
 | `POST` | `/api/group/subject` | Update group name (`group` or `group_id`, `subject`). |
 | `POST` | `/api/group/picture` | Update group photo (`group` or `group_id`, `media_url` or allowlisted `media_path`). |
-| `POST` | `/api/ha-send` | Send text/media from URL (`recipient`/`number`/`group`/`group_id`, `message`, `media_url`, `filename`, `mentions`, `reply_to`, `gif_playback`, `view_once`, `typing`, `expiration`). Returns `message_id` & `chat_jid`. |
-| `POST` | `/api/send` | Same rich options using allowlisted container `media_path` (`/media`, `/share`, `/config/www`). |
+| `POST` | `/api/ha-send` | Send text/media from URL or `media_base64` (`recipient`/`number`/`group`/`group_id`, `message`, `media_url`, `filename`, `mentions`, `reply_to`, `gif_playback`, `view_once`, `typing`, `expiration`). Returns `message_id` & `chat_jid`. |
+| `POST` | `/api/send` | Same rich options using allowlisted container `media_path` (`/media`, `/share`, `/config/www`) or `media_base64`. |
+| `GET` | `/api/chats` | List WhatsApp chats ordered by latest activity and unread counts. |
+| `GET` / `POST` | `/api/chats/{jid}/messages`, `/api/chats/{jid}/read` | Fetch paginated chat message history or reset unread counter. |
+| `GET` | `/api/media/{message_id}` | Stream stored inbound media attachment with allowlist verification. |
 | `POST` | `/api/presence` | Update chat or account presence (`composing`, `recording`, `paused`, `available`, `unavailable`). |
 | `POST` | `/api/poll` | Send interactive poll (`question`, `options` [2–12], `allow_multiple_answers`, `action_ids`). |
 | `POST` | `/api/event` | Send calendar event (`name`, `start_time`, optional `end_time`, `location`, `description`, `join_link`, `call_type`). |

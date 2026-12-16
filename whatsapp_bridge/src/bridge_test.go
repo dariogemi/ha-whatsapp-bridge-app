@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -367,7 +368,7 @@ func TestMultiAccountRegistryAndOpenAPI(t *testing.T) {
 		t.Fatalf("expected openapi 3.0.3, got %v", spec["openapi"])
 	}
 	paths, _ := spec["paths"].(map[string]interface{})
-	for _, must := range []string{"/health", "/api/accounts", "/api/ha-send", "/api/poll", "/api/presence", "/api/ws"} {
+	for _, must := range []string{"/health", "/api/accounts", "/api/ha-send", "/api/poll", "/api/presence", "/api/chats", "/api/ws"} {
 		if _, ok := paths[must]; !ok {
 			t.Fatalf("missing OpenAPI path %s", must)
 		}
@@ -443,5 +444,109 @@ func TestBuildContextInfoExpirationAndPresenceEndpoint(t *testing.T) {
 	handler.ServeHTTP(wDisc, reqDisc)
 	if wDisc.Code != http.StatusBadGateway {
 		t.Fatalf("expected 502 when WhatsApp is disconnected, got %d", wDisc.Code)
+	}
+}
+
+func TestMetaStoreChatsMessagesAndMediaEndpoints(t *testing.T) {
+	storeDir := t.TempDir()
+	mediaDir := filepath.Join(storeDir, "media")
+	if err := os.MkdirAll(mediaDir, 0755); err != nil {
+		t.Fatalf("mkdir media: %v", err)
+	}
+	imgPath := filepath.Join(mediaDir, "photo.png")
+	if err := os.WriteFile(imgPath, []byte("\x89PNG\r\n\x1a\nfake"), 0644); err != nil {
+		t.Fatalf("write media: %v", err)
+	}
+
+	ms, err := OpenMetaStore(filepath.Join(storeDir, "bridge_meta.db"))
+	if err != nil {
+		t.Fatalf("OpenMetaStore failed: %v", err)
+	}
+
+	chatJID := "15550199999@s.whatsapp.net"
+	if err := ms.UpsertChatMessage(StoredChatMessage{
+		AccountID:     "default",
+		MessageID:     "MSG_IN_1",
+		ChatJID:       chatJID,
+		Sender:        "15550199999",
+		SenderName:    "Tester",
+		Body:          "Hello Home Assistant",
+		MsgType:       "image",
+		FromMe:        false,
+		Timestamp:     1000,
+		HasMedia:      true,
+		MediaPath:     imgPath,
+		MediaFilename: "photo.png",
+		MediaMimetype: "image/png",
+	}); err != nil {
+		t.Fatalf("UpsertChatMessage inbound failed: %v", err)
+	}
+	if err := ms.UpsertChatMessage(StoredChatMessage{
+		AccountID: "default",
+		MessageID: "MSG_OUT_2",
+		ChatJID:   chatJID,
+		Body:      "Ack",
+		MsgType:   "text",
+		FromMe:    true,
+		Timestamp: 1005,
+	}); err != nil {
+		t.Fatalf("UpsertChatMessage outbound failed: %v", err)
+	}
+	if err := ms.RecordReaction("default", chatJID, "MSG_IN_1", "15550199999", "👍"); err != nil {
+		t.Fatalf("RecordReaction failed: %v", err)
+	}
+
+	cfg := defaultConfig()
+	cfg.MediaDownloadPath = mediaDir
+	mgr := NewBridgeManager(cfg, "", false, storeDir, ms)
+	defer mgr.Close()
+	handler := mgr.buildMux()
+
+	// 1. List chats
+	wChats := httptest.NewRecorder()
+	handler.ServeHTTP(wChats, httptest.NewRequest(http.MethodGet, "/api/chats", nil))
+	if wChats.Code != http.StatusOK || !strings.Contains(wChats.Body.String(), "MSG_IN_1") && !strings.Contains(wChats.Body.String(), chatJID) {
+		t.Fatalf("unexpected /api/chats response %d: %s", wChats.Code, wChats.Body.String())
+	}
+
+	// 2. List messages in ascending chronological order with reactions
+	wMsgs := httptest.NewRecorder()
+	handler.ServeHTTP(wMsgs, httptest.NewRequest(http.MethodGet, "/api/chats/"+chatJID+"/messages", nil))
+	if wMsgs.Code != http.StatusOK {
+		t.Fatalf("expected 200 for messages, got %d", wMsgs.Code)
+	}
+	var msgsResp struct {
+		OK       bool                `json:"ok"`
+		Messages []StoredChatMessage `json:"messages"`
+	}
+	_ = json.Unmarshal(wMsgs.Body.Bytes(), &msgsResp)
+	if len(msgsResp.Messages) != 2 || msgsResp.Messages[0].MessageID != "MSG_IN_1" || msgsResp.Messages[1].MessageID != "MSG_OUT_2" {
+		t.Fatalf("unexpected chronological messages: %+v", msgsResp.Messages)
+	}
+	if msgsResp.Messages[0].Reactions["15550199999"] != "👍" {
+		t.Fatalf("expected reaction preserved, got %+v", msgsResp.Messages[0].Reactions)
+	}
+
+	// 3. Mark chat read resets unread_count
+	wRead := httptest.NewRecorder()
+	handler.ServeHTTP(wRead, httptest.NewRequest(http.MethodPost, "/api/chats/"+chatJID+"/read", nil))
+	if wRead.Code != http.StatusOK {
+		t.Fatalf("expected 200 on mark read, got %d", wRead.Code)
+	}
+	chatsAfter, _ := ms.ListChats("default", 10)
+	if len(chatsAfter) != 1 || chatsAfter[0].UnreadCount != 0 {
+		t.Fatalf("expected unread_count=0 after read, got %+v", chatsAfter)
+	}
+
+	// 4. Media endpoint streams allowed file and decodeBase64Media handles data URI
+	wMedia := httptest.NewRecorder()
+	handler.ServeHTTP(wMedia, httptest.NewRequest(http.MethodGet, "/api/media/MSG_IN_1", nil))
+	if wMedia.Code != http.StatusOK || !strings.Contains(wMedia.Header().Get("Content-Type"), "image/png") {
+		t.Fatalf("unexpected /api/media response %d ct=%s", wMedia.Code, wMedia.Header().Get("Content-Type"))
+	}
+
+	rawDec, decMime, err := decodeBase64Media("data:image/png;base64,iVBORw0KGgo=", 1024*1024)
+	if err != nil || len(rawDec) == 0 || decMime != "image/png" {
+		t.Fatalf("decodeBase64Media failed: len=%d mime=%s err=%v", len(rawDec), decMime, err)
 	}
 }

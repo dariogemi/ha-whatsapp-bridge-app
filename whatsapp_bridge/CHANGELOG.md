@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.0 — Full-Screen WhatsApp Web Dashboard Card & Chat History Engine
+- **Full-Screen Lovelace Card (`custom:whatsapp-studio-chat-card`):** auto-registered by the HACS integration (`StaticPathConfig` + `add_extra_js_url`) with an authentic WhatsApp Web dark/light UI that fills 100% of the viewport below Home Assistant's top header and to the right of the left sidebar (adapting live to sidebar collapse, mobile drawers, and Lovelace Edit Mode).
+- **SQLite Chat & Message Persistence (`meta_store.go`, `chats.go`):** stores up to 5,000 messages per account alongside unread counters, reaction tracking, `GET /api/chats`, `GET /api/chats/{jid}/messages`, `POST /api/chats/{jid}/read`, and authenticated `GET /api/media/{message_id}` streaming.
+- **Browser Attachments & Voice Note Recording:** added `media_base64` support in `messaging.go` + secure Home Assistant WebSocket proxy commands (`whatsapp_studio/*`) so remote browsers and Nabu Casa work without exposing bridge API keys.
+
 ## 2.1.1 — Local Brand Assets & HACS Default Store Compliance
 - **Local Brand Assets (`custom_components/whatsapp_studio/brand/`):** added native `icon.png`, `icon@2x.png`, `logo.png`, and `logo@2x.png` served by Home Assistant 2026.3+ Brands Proxy API.
 - **Zero-Warning Hassfest & HACS Validation:** added `CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)` in `__init__.py`, added `"categories"` (`messaging_notifications.chat_apps`, `messaging_notifications.push_notifications`) in `manifest.json`, and removed `ignore: brands` from CI.

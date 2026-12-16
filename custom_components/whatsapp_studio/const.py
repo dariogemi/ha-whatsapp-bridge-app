@@ -32,9 +32,13 @@ TARGET_TYPE_GROUP = "group"
 TARGET_TYPE_GROUP_ID = "group_id"
 
 EVENT_MESSAGE_RECEIVED = "whatsapp_studio_message_received"
+EVENT_MESSAGE_SENT = "whatsapp_studio_message_sent"
 EVENT_POLL_VOTE_RECEIVED = "whatsapp_studio_poll_vote_received"
 EVENT_REACTION_RECEIVED = "whatsapp_studio_reaction_received"
 EVENT_GROUPS_RECEIVED = "whatsapp_studio_groups_received"
+
+CARD_VERSION = "2.2.0"
+FRONTEND_STATIC_URL = "/whatsapp_studio_static"
 
 ISSUE_AUTH_FAILED = "auth_failed"
 ISSUE_SESSION_UNLINKED = "session_unlinked"

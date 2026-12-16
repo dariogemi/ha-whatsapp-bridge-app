@@ -2,22 +2,39 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from homeassistant.components import frontend
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.typing import ConfigType
 
-from .const import DOMAIN, PLATFORMS
+from .const import CARD_VERSION, DOMAIN, FRONTEND_STATIC_URL, PLATFORMS
 from .coordinator import WhatsAppStudioCoordinator
 from .services import async_register_services
+from .websocket_api import async_register_websocket_api
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
-    """Set up domain-level services."""
+    """Set up domain-level services, WebSocket API, and Lovelace card static assets."""
     hass.data.setdefault(DOMAIN, {})
     await async_register_services(hass)
+    async_register_websocket_api(hass)
+    if not hass.data[DOMAIN].get("_frontend_registered"):
+        frontend_dir = Path(__file__).parent / "frontend"
+        if frontend_dir.is_dir():
+            await hass.http.async_register_static_paths(
+                [StaticPathConfig(FRONTEND_STATIC_URL, str(frontend_dir), cache_headers=True)]
+            )
+            frontend.add_extra_js_url(
+                hass,
+                f"{FRONTEND_STATIC_URL}/whatsapp-studio-chat-card.js?v={CARD_VERSION}",
+            )
+            hass.data[DOMAIN]["_frontend_registered"] = True
     return True
 
 
@@ -35,7 +52,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         name=entry.title,
         manufacturer="WhatsApp Bridge Studio",
         model="Go whatsmeow Gateway",
-        sw_version=str(coordinator.status.get("version", "2.1.1")),
+        sw_version=str(coordinator.status.get("version", "2.2.0")),
         configuration_url=coordinator.client.http_base,
     )
 

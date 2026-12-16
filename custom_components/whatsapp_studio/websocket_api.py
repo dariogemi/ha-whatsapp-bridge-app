@@ -1,0 +1,293 @@
+"""Home Assistant WebSocket API proxy for the WhatsApp Web Dashboard Card."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant, callback
+
+from .api import BridgeAPIError
+from .const import DOMAIN
+from .coordinator import WhatsAppStudioCoordinator
+
+
+def _resolve_coord(
+    hass: HomeAssistant, entry_id: str | None
+) -> WhatsAppStudioCoordinator | None:
+    entries: dict[str, WhatsAppStudioCoordinator] = {
+        k: v
+        for k, v in (hass.data.get(DOMAIN) or {}).items()
+        if isinstance(v, WhatsAppStudioCoordinator)
+    }
+    if not entries:
+        return None
+    if entry_id:
+        return entries.get(entry_id)
+    return next(iter(entries.values()))
+
+
+@callback
+def async_register_websocket_api(hass: HomeAssistant) -> None:
+    """Register whatsapp_studio/* WebSocket commands once."""
+    if hass.data.setdefault(DOMAIN, {}).get("_ws_registered"):
+        return
+    hass.data[DOMAIN]["_ws_registered"] = True
+
+    websocket_api.async_register_command(hass, ws_list_instances)
+    websocket_api.async_register_command(hass, ws_list_chats)
+    websocket_api.async_register_command(hass, ws_list_messages)
+    websocket_api.async_register_command(hass, ws_send_message)
+    websocket_api.async_register_command(hass, ws_react_message)
+    websocket_api.async_register_command(hass, ws_send_poll)
+    websocket_api.async_register_command(hass, ws_mark_read)
+    websocket_api.async_register_command(hass, ws_get_media)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "whatsapp_studio/instances",
+    }
+)
+@callback
+def ws_list_instances(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return configured WhatsApp Studio instances and connection state."""
+    out: list[dict[str, Any]] = []
+    for entry_id, coord in (hass.data.get(DOMAIN) or {}).items():
+        if not isinstance(coord, WhatsAppStudioCoordinator):
+            continue
+        out.append(
+            {
+                "entry_id": entry_id,
+                "title": coord.entry.title,
+                "account_id": coord.client.account_id,
+                "connected": bool(coord.bridge_online and coord.status.get("connected")),
+                "bridge_online": coord.bridge_online,
+                "state": coord.status.get("state", "unknown"),
+                "jid": coord.status.get("jid", ""),
+                "version": coord.status.get("version", "2.2.0"),
+            }
+        )
+    connection.send_result(msg["id"], {"instances": out})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "whatsapp_studio/chats",
+        vol.Optional("entry_id"): str,
+        vol.Optional("limit", default=100): int,
+    }
+)
+@websocket_api.async_response
+async def ws_list_chats(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    coord = _resolve_coord(hass, msg.get("entry_id"))
+    if coord is None:
+        connection.send_error(msg["id"], "not_found", "No WhatsApp Bridge Studio instance configured.")
+        return
+    try:
+        res = await coord.client.async_get_chats(limit=int(msg.get("limit", 100)))
+        connection.send_result(
+            msg["id"],
+            {
+                "entry_id": coord.entry.entry_id,
+                "account_id": coord.client.account_id,
+                "chats": res.get("chats", []),
+            },
+        )
+    except BridgeAPIError as err:
+        connection.send_error(msg["id"], "bridge_error", str(err))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "whatsapp_studio/messages",
+        vol.Optional("entry_id"): str,
+        vol.Required("chat_jid"): str,
+        vol.Optional("limit", default=50): int,
+        vol.Optional("before", default=0): int,
+    }
+)
+@websocket_api.async_response
+async def ws_list_messages(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    coord = _resolve_coord(hass, msg.get("entry_id"))
+    if coord is None:
+        connection.send_error(msg["id"], "not_found", "No WhatsApp Bridge Studio instance configured.")
+        return
+    try:
+        res = await coord.client.async_get_chat_messages(
+            chat_jid=msg["chat_jid"],
+            limit=int(msg.get("limit", 50)),
+            before=int(msg.get("before", 0)),
+        )
+        connection.send_result(msg["id"], res)
+    except BridgeAPIError as err:
+        connection.send_error(msg["id"], "bridge_error", str(err))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "whatsapp_studio/send",
+        vol.Optional("entry_id"): str,
+        vol.Required("recipient"): str,
+        vol.Optional("message", default=""): str,
+        vol.Optional("reply_to", default=""): str,
+        vol.Optional("media_base64", default=""): str,
+        vol.Optional("filename", default=""): str,
+        vol.Optional("expiration", default=0): int,
+    }
+)
+@websocket_api.async_response
+async def ws_send_message(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    coord = _resolve_coord(hass, msg.get("entry_id"))
+    if coord is None:
+        connection.send_error(msg["id"], "not_found", "No WhatsApp Bridge Studio instance configured.")
+        return
+    payload: dict[str, Any] = {
+        "recipient": msg["recipient"],
+        "message": msg.get("message", ""),
+    }
+    if msg.get("reply_to"):
+        payload["reply_to"] = msg["reply_to"]
+    if msg.get("media_base64"):
+        payload["media_base64"] = msg["media_base64"]
+    if msg.get("filename"):
+        payload["filename"] = msg["filename"]
+    if msg.get("expiration"):
+        payload["expiration"] = int(msg["expiration"])
+    try:
+        res = await coord.client.async_send_message(payload)
+        connection.send_result(msg["id"], res)
+    except BridgeAPIError as err:
+        connection.send_error(msg["id"], "bridge_error", str(err))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "whatsapp_studio/react",
+        vol.Optional("entry_id"): str,
+        vol.Required("recipient"): str,
+        vol.Required("message_id"): str,
+        vol.Optional("emoji", default=""): str,
+    }
+)
+@websocket_api.async_response
+async def ws_react_message(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    coord = _resolve_coord(hass, msg.get("entry_id"))
+    if coord is None:
+        connection.send_error(msg["id"], "not_found", "No WhatsApp Bridge Studio instance configured.")
+        return
+    try:
+        res = await coord.client.async_react(
+            {
+                "recipient": msg["recipient"],
+                "message_id": msg["message_id"],
+                "emoji": msg.get("emoji", ""),
+            }
+        )
+        connection.send_result(msg["id"], res)
+    except BridgeAPIError as err:
+        connection.send_error(msg["id"], "bridge_error", str(err))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "whatsapp_studio/poll",
+        vol.Optional("entry_id"): str,
+        vol.Required("recipient"): str,
+        vol.Required("question"): str,
+        vol.Required("options"): [str],
+        vol.Optional("allow_multiple_answers", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_send_poll(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    coord = _resolve_coord(hass, msg.get("entry_id"))
+    if coord is None:
+        connection.send_error(msg["id"], "not_found", "No WhatsApp Bridge Studio instance configured.")
+        return
+    try:
+        res = await coord.client.async_send_poll(
+            {
+                "recipient": msg["recipient"],
+                "question": msg["question"],
+                "options": msg["options"],
+                "allow_multiple_answers": bool(msg.get("allow_multiple_answers", False)),
+            }
+        )
+        connection.send_result(msg["id"], res)
+    except BridgeAPIError as err:
+        connection.send_error(msg["id"], "bridge_error", str(err))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "whatsapp_studio/mark_read",
+        vol.Optional("entry_id"): str,
+        vol.Required("chat_jid"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_mark_read(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    coord = _resolve_coord(hass, msg.get("entry_id"))
+    if coord is None:
+        connection.send_error(msg["id"], "not_found", "No WhatsApp Bridge Studio instance configured.")
+        return
+    try:
+        res = await coord.client.async_mark_chat_read(msg["chat_jid"])
+        connection.send_result(msg["id"], res)
+    except BridgeAPIError as err:
+        connection.send_error(msg["id"], "bridge_error", str(err))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "whatsapp_studio/media",
+        vol.Optional("entry_id"): str,
+        vol.Required("message_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_get_media(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    coord = _resolve_coord(hass, msg.get("entry_id"))
+    if coord is None:
+        connection.send_error(msg["id"], "not_found", "No WhatsApp Bridge Studio instance configured.")
+        return
+    try:
+        res = await coord.client.async_get_media_data_url(msg["message_id"])
+        connection.send_result(msg["id"], res)
+    except BridgeAPIError as err:
+        connection.send_error(msg["id"], "bridge_error", str(err))

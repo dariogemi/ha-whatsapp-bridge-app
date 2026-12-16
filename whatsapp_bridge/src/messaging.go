@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -46,6 +47,7 @@ type sendMessageRequest struct {
 	Message       string   `json:"message"`
 	MediaURL      string   `json:"media_url"`
 	MediaPath     string   `json:"media_path"`
+	MediaBase64   string   `json:"media_base64"`
 	Filename      string   `json:"filename"`
 	Mentions      []string `json:"mentions"`
 	ReplyTo       string   `json:"reply_to"`
@@ -164,6 +166,70 @@ func (m *BridgeManager) loadOutboundMedia(mediaURL, mediaPath, filename string) 
 		return data, "", cleanFilename, nil
 	}
 	return nil, "", cleanFilename, nil
+}
+
+func decodeBase64Media(raw string, maxBytes int64) ([]byte, string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, "", fmt.Errorf("empty media_base64")
+	}
+	mimeType := ""
+	b64Part := trimmed
+	if strings.HasPrefix(strings.ToLower(trimmed), "data:") {
+		if commaIdx := strings.Index(trimmed, ","); commaIdx > 5 {
+			header := trimmed[5:commaIdx]
+			b64Part = trimmed[commaIdx+1:]
+			mimeType = strings.TrimSuffix(header, ";base64")
+			if semiIdx := strings.Index(mimeType, ";"); semiIdx > 0 && !strings.Contains(mimeType, "codecs") {
+				mimeType = mimeType[:semiIdx]
+			}
+		}
+	}
+	b64Part = strings.Map(func(r rune) rune {
+		if r == '\r' || r == '\n' || r == ' ' || r == '\t' {
+			return -1
+		}
+		return r
+	}, b64Part)
+	decoded, err := base64.StdEncoding.DecodeString(b64Part)
+	if err != nil {
+		decoded, err = base64.RawStdEncoding.DecodeString(b64Part)
+		if err != nil {
+			return nil, "", fmt.Errorf("invalid media_base64: %v", err)
+		}
+	}
+	if maxBytes > 0 && int64(len(decoded)) > maxBytes {
+		return nil, "", fmt.Errorf("media_base64 exceeds %dMB limit", maxBytes/(1024*1024))
+	}
+	return decoded, mimeType, nil
+}
+
+func (m *BridgeManager) loadOutboundMediaWithBase64(mediaURL, mediaPath, mediaBase64, filename string) ([]byte, string, string, error) {
+	if strings.TrimSpace(mediaBase64) != "" {
+		data, mimeType, err := decodeBase64Media(mediaBase64, 15*1024*1024)
+		if err != nil {
+			return nil, "", "", err
+		}
+		cleanName := strings.TrimSpace(filename)
+		if cleanName == "" {
+			cleanName = "attachment"
+			low := strings.ToLower(mimeType)
+			switch {
+			case strings.Contains(low, "png"):
+				cleanName += ".png"
+			case strings.Contains(low, "jpeg"), strings.Contains(low, "jpg"):
+				cleanName += ".jpg"
+			case strings.Contains(low, "ogg"):
+				cleanName += ".ogg"
+			case strings.Contains(low, "mp4"):
+				cleanName += ".mp4"
+			case strings.Contains(low, "pdf"):
+				cleanName += ".pdf"
+			}
+		}
+		return data, mimeType, cleanName, nil
+	}
+	return m.loadOutboundMedia(mediaURL, mediaPath, filename)
 }
 
 func buildContextInfo(mentions []string, replyToID, replyToSender, defaultCC string, text *string, expiration uint32) *waE2E.ContextInfo {
@@ -383,6 +449,79 @@ func (m *BridgeManager) sendMediaBytes(ctx context.Context, recipientJID types.J
 	m.recordSuccessfulSend()
 	target := recipientJID.String()
 	m.logs.Add("info", fmt.Sprintf("Sent message id=%s to %s (media=%v)", sendResp.ID, target, len(mediaData) > 0))
+
+	outType := "text"
+	outMime := mimeType
+	if len(mediaData) > 0 {
+		switch {
+		case msg.ImageMessage != nil:
+			outType = "image"
+			outMime = msg.ImageMessage.GetMimetype()
+		case msg.VideoMessage != nil:
+			outType = "video"
+			outMime = msg.VideoMessage.GetMimetype()
+		case msg.AudioMessage != nil:
+			outType = "audio"
+			outMime = msg.AudioMessage.GetMimetype()
+		default:
+			outType = "document"
+			if msg.DocumentMessage != nil {
+				outMime = msg.DocumentMessage.GetMimetype()
+			}
+		}
+	}
+	isGroup := recipientJID.Server == types.GroupServer
+	isChannel := recipientJID.Server == types.NewsletterServer
+	chatName := ""
+	if isGroup || isChannel {
+		chatName = m.resolveChatName(ctx, recipientJID)
+	}
+	nowTS := time.Now().Unix()
+	if m.meta != nil {
+		_ = m.meta.UpsertChatMessage(StoredChatMessage{
+			AccountID:     m.AccountID(),
+			MessageID:     string(sendResp.ID),
+			ChatJID:       target,
+			Sender:        "",
+			Body:          textCopy,
+			MsgType:       outType,
+			FromMe:        true,
+			Timestamp:     nowTS,
+			HasMedia:      len(mediaData) > 0,
+			MediaFilename: filename,
+			MediaMimetype: outMime,
+			ReplyToID:     opts.ReplyToID,
+			ChatName:      chatName,
+			IsGroup:       isGroup,
+			IsChannel:     isChannel,
+		})
+	}
+	if m.hub != nil {
+		sentPayload := map[string]interface{}{
+			"message_id": string(sendResp.ID),
+			"chat_jid":   target,
+			"from":       target,
+			"body":       textCopy,
+			"type":       outType,
+			"from_me":    true,
+			"is_group":   isGroup,
+			"is_channel": isChannel,
+			"chat_name":  chatName,
+			"timestamp":  nowTS,
+			"has_media":  len(mediaData) > 0,
+		}
+		if filename != "" {
+			sentPayload["media_filename"] = filename
+		}
+		if outMime != "" {
+			sentPayload["media_mimetype"] = outMime
+		}
+		if opts.ReplyToID != "" {
+			sentPayload["reply_to"] = opts.ReplyToID
+		}
+		m.hub.Broadcast("message_sent", m.AccountID(), sentPayload)
+	}
+
 	return SendResult{
 		OK:        true,
 		MessageID: string(sendResp.ID),
@@ -404,14 +543,14 @@ func (m *BridgeManager) recordFailedSend() {
 }
 
 func (m *BridgeManager) executeRichSend(ctx context.Context, req sendMessageRequest) (SendResult, error) {
-	if strings.TrimSpace(req.Message) == "" && strings.TrimSpace(req.MediaURL) == "" && strings.TrimSpace(req.MediaPath) == "" {
-		return SendResult{}, fmt.Errorf("message, media_url, or media_path is required")
+	if strings.TrimSpace(req.Message) == "" && strings.TrimSpace(req.MediaURL) == "" && strings.TrimSpace(req.MediaPath) == "" && strings.TrimSpace(req.MediaBase64) == "" {
+		return SendResult{}, fmt.Errorf("message, media_url, media_path, or media_base64 is required")
 	}
 	jid, _, err := m.ResolveTarget(ctx, req.Recipient, req.Number, req.Group, req.GroupID)
 	if err != nil {
 		return SendResult{}, err
 	}
-	mediaData, mimeType, filename, err := m.loadOutboundMedia(req.MediaURL, req.MediaPath, req.Filename)
+	mediaData, mimeType, filename, err := m.loadOutboundMediaWithBase64(req.MediaURL, req.MediaPath, req.MediaBase64, req.Filename)
 	if err != nil {
 		return SendResult{}, err
 	}
@@ -441,7 +580,7 @@ func (m *BridgeManager) handleHASend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "Invalid JSON body"})
 		return
 	}
-	if strings.TrimSpace(req.Message) == "" && strings.TrimSpace(req.MediaURL) == "" && strings.TrimSpace(req.MediaPath) == "" {
+	if strings.TrimSpace(req.Message) == "" && strings.TrimSpace(req.MediaURL) == "" && strings.TrimSpace(req.MediaPath) == "" && strings.TrimSpace(req.MediaBase64) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "message or media_url is required"})
 		return
 	}
@@ -451,7 +590,7 @@ func (m *BridgeManager) handleHASend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": err.Error()})
 		return
 	}
-	mediaBytes, mimeType, filename, err := m.loadOutboundMedia(req.MediaURL, req.MediaPath, req.Filename)
+	mediaBytes, mimeType, filename, err := m.loadOutboundMediaWithBase64(req.MediaURL, req.MediaPath, req.MediaBase64, req.Filename)
 	if err != nil {
 		code := http.StatusBadGateway
 		if strings.Contains(err.Error(), "Invalid media_url") || strings.Contains(err.Error(), "allowed directories") || strings.Contains(err.Error(), "limit") {
@@ -506,7 +645,7 @@ func (m *BridgeManager) handleSend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"success": false, "message": err.Error()})
 		return
 	}
-	mediaBytes, mimeType, filename, err := m.loadOutboundMedia(req.MediaURL, req.MediaPath, req.Filename)
+	mediaBytes, mimeType, filename, err := m.loadOutboundMediaWithBase64(req.MediaURL, req.MediaPath, req.MediaBase64, req.Filename)
 	if err != nil {
 		code := http.StatusOK
 		if strings.Contains(err.Error(), "allowed directories") || strings.Contains(err.Error(), "traversal") || strings.Contains(err.Error(), "denied") {

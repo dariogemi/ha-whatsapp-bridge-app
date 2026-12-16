@@ -11,7 +11,7 @@
     </a>
   </p>
   <p>
-    <img src="https://img.shields.io/badge/Version-2.1.1-gold.svg" alt="Version 2.1.1" />
+    <img src="https://img.shields.io/badge/Version-2.2.0-gold.svg" alt="Version 2.2.0" />
     <img src="https://img.shields.io/badge/RAM-~30%20MB-34d399.svg" alt="~30 MB RAM" />
     <img src="https://img.shields.io/badge/Arch-aarch64%20%7C%20amd64%20%7C%20armv7-blue.svg" alt="Architectures" />
     <img src="https://img.shields.io/badge/Go-whatsmeow-00ADD8.svg" alt="Go whatsmeow" />
@@ -36,6 +36,7 @@ Turn WhatsApp into a zero-fee, private, two-way automation channel for your smar
 - **Multi-Account Native (~35 MB RAM total)** — Run multiple WhatsApp numbers inside a single Go add-on (`+ Nueva Cuenta` in UI, `X-Account-ID` header, separate SQLite session stores) — zero extra containers or paid licenses.
 - **1-Click Home Assistant Assist (Text & Voice Notes)** — Authorize specific phone numbers inside HACS integration Options (or toggle via native `switch`) to talk directly to Assist via `stt` → `conversation.process` → `tts` Opus voice note (with live `recording` presence) or text replies.
 - **Docker Standalone + Admin Control** — Run outside HA OS via [`docker-compose.yml`](docker-compose.yml) and `WA_*` env vars ([Standalone Guide](docs/DOCKER_STANDALONE.md)), get proactive HA startup/reconnect alerts, and run `!wa-status` / `!wa-diagnose` / `!wa-logs` from authorized admin numbers.
+- **Full-Screen WhatsApp Web Dashboard Card (`v2.2.0`)** — Add `custom:whatsapp-studio-chat-card` to any Home Assistant dashboard for a live WhatsApp Web UI (multi-account switcher, inline photos/voice notes, browser mic recording, quick reactions & polls) that fills the screen below the top menu bar and right of the sidebar ([Dashboard Guide](docs/WHATSAPP_DASHBOARD.md)).
 - **Official Blueprints, OpenAPI 3.0 & EN/ES/DE i18n** — Import 3 ready-made automations from `blueprints/automation/whatsapp_studio/`, browse [`docs/EXAMPLES.md`](docs/EXAMPLES.md), and inspect `GET /api/openapi.json` live in the UI.
 - **Real-Time Bidirectional Stream** — Receive messages, resolved poll votes, and reactions over `/api/ws` WebSocket or HMAC-signed webhooks with LID-to-phone resolution and smart allowlists.
 

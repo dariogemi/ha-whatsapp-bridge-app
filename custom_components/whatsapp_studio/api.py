@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from collections.abc import Awaitable, Callable
 import logging
 from typing import Any
-from urllib.parse import urlparse, urlunparse
+from urllib.parse import quote, urlparse, urlunparse
 
 import aiohttp
 
@@ -183,6 +184,49 @@ class WhatsAppStudioClient:
 
     async def async_send_presence(self, payload: dict[str, Any]) -> dict[str, Any]:
         return await self._request("POST", "/api/presence", payload=payload, timeout_sec=10)
+
+    async def async_get_chats(self, limit: int = 100) -> dict[str, Any]:
+        return await self._request("GET", "/api/chats", params={"limit": str(limit)}, timeout_sec=20)
+
+    async def async_get_chat_messages(
+        self, chat_jid: str, limit: int = 50, before: int = 0
+    ) -> dict[str, Any]:
+        params: dict[str, str] = {"limit": str(limit)}
+        if before > 0:
+            params["before"] = str(before)
+        encoded = quote(chat_jid, safe="")
+        return await self._request("GET", f"/api/chats/{encoded}/messages", params=params, timeout_sec=20)
+
+    async def async_mark_chat_read(self, chat_jid: str) -> dict[str, Any]:
+        encoded = quote(chat_jid, safe="")
+        return await self._request("POST", f"/api/chats/{encoded}/read", payload={}, timeout_sec=15)
+
+    async def async_get_media_data_url(self, message_id: str) -> dict[str, Any]:
+        encoded = quote(message_id, safe="")
+        url = f"{self.http_base}/api/media/{encoded}"
+        timeout = aiohttp.ClientTimeout(total=30)
+        try:
+            async with self._session.get(
+                url, headers=self.build_headers(), timeout=timeout
+            ) as resp:
+                if resp.status in (401, 403):
+                    raise BridgeAuthError(f"Unauthorized (HTTP {resp.status}) fetching media")
+                if resp.status >= 400:
+                    raise BridgeAPIError(f"Media unavailable (HTTP {resp.status})")
+                raw = await resp.read()
+                if len(raw) > 15 * 1024 * 1024:
+                    raise BridgeAPIError("Media exceeds 15MB inline limit")
+                mime = (resp.headers.get("Content-Type") or "application/octet-stream").split(";")[0].strip()
+                b64 = base64.b64encode(raw).decode("ascii")
+                return {
+                    "ok": True,
+                    "mimetype": mime,
+                    "data_url": f"data:{mime};base64,{b64}",
+                }
+        except (BridgeAuthError, BridgeAPIError):
+            raise
+        except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+            raise BridgeConnectionError(f"Failed fetching media {url}: {err}") from err
 
     async def async_list_accounts(self) -> dict[str, Any]:
         return await self._request("GET", "/api/accounts", timeout_sec=10)

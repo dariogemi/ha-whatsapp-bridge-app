@@ -7,7 +7,9 @@ import importlib.util
 import json
 from pathlib import Path
 import py_compile
+import shutil
 import struct
+import subprocess
 import sys
 import types
 import unittest
@@ -90,8 +92,20 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertTrue(data["config_flow"])
         self.assertEqual(data["requirements"], [])
         self.assertEqual(data["iot_class"], "local_push")
-        self.assertEqual(data["version"], "2.1.1")
+        self.assertEqual(data["version"], "2.2.0")
         self.assertIn("messaging_notifications.chat_apps", data.get("categories", []))
+        self.assertEqual(data.get("dependencies"), ["frontend", "http", "websocket_api"])
+
+    def test_frontend_card_exists_and_valid(self) -> None:
+        card_js = COMP_DIR / "frontend" / "whatsapp-studio-chat-card.js"
+        self.assertTrue(card_js.is_file(), "missing Lovelace frontend card JS")
+        src = card_js.read_text(encoding="utf-8")
+        self.assertIn("whatsapp-studio-chat-card", src)
+        self.assertIn("whatsapp-studio-chat-card-editor", src)
+        self.assertIn("window.customCards", src)
+        self.assertIn("is-fullscreen", src)
+        if node := shutil.which("node"):
+            subprocess.run([node, "--check", str(card_js)], check=True)
 
     def test_brand_assets_exist_and_dimensions(self) -> None:
         brand_dir = COMP_DIR / "brand"
@@ -290,6 +304,15 @@ class TestClientAPIAndAssistBridge(unittest.TestCase):
 
         asyncio.run(client_ok.async_send_presence({"recipient": "15550199999", "state": "recording"}))
         self.assertTrue(sess_ok.calls[-1][1].endswith("/api/presence"))
+
+        asyncio.run(client_ok.async_get_chats(50))
+        self.assertTrue(sess_ok.calls[-1][1].endswith("/api/chats"))
+
+        asyncio.run(client_ok.async_get_chat_messages("15550199999@s.whatsapp.net"))
+        self.assertIn("/api/chats/15550199999%40s.whatsapp.net/messages", sess_ok.calls[-1][1])
+
+        asyncio.run(client_ok.async_mark_chat_read("15550199999@s.whatsapp.net"))
+        self.assertIn("/api/chats/15550199999%40s.whatsapp.net/read", sess_ok.calls[-1][1])
 
     def test_assist_whitelist_and_prompt_extraction(self) -> None:
         allowed = self.assist.parse_allowed_numbers("+1 555-019-9999, 59899000111@s.whatsapp.net")

@@ -27,6 +27,7 @@ from .const import (
     DOMAIN,
     EVENT_GROUPS_RECEIVED,
     EVENT_MESSAGE_RECEIVED,
+    EVENT_MESSAGE_SENT,
     EVENT_POLL_VOTE_RECEIVED,
     EVENT_REACTION_RECEIVED,
     ISSUE_AUTH_FAILED,
@@ -311,6 +312,23 @@ class WhatsAppStudioCoordinator:
             }
             self.hass.bus.async_fire(EVENT_MESSAGE_RECEIVED, payload)
             self.hass.async_create_task(self._process_incoming_handlers(data))
+            self._notify_listeners()
+        elif ev_type == "message_sent":
+            self.status["messages_sent"] = int(self.status.get("messages_sent", 0)) + 1
+            body = str(data.get("body") or "")
+            if not body and data.get("has_media"):
+                body = f"[{data.get('media_mimetype') or 'media'}]"
+            self.record_last_event(
+                "message_sent",
+                chat=str(data.get("chat_name") or data.get("chat_jid") or ""),
+                content=body,
+            )
+            payload = {
+                **data,
+                "config_entry_id": self.entry.entry_id,
+                "instance": self.entry.title,
+            }
+            self.hass.bus.async_fire(EVENT_MESSAGE_SENT, payload)
             self._notify_listeners()
         elif ev_type == "poll_vote_received":
             votes = ", ".join(str(v) for v in (data.get("selected_options") or []))
