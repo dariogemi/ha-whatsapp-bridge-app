@@ -11,8 +11,7 @@
     </a>
   </p>
   <p>
-    <img src="https://img.shields.io/badge/Bridge-1.1.2-gold.svg" alt="Bridge 1.1.2" />
-    <img src="https://img.shields.io/badge/HACS%20Integration-1.2.0-34d399.svg" alt="HACS 1.2.0" />
+    <img src="https://img.shields.io/badge/Versión-2.0.0-gold.svg" alt="Versión 2.0.0" />
     <img src="https://img.shields.io/badge/RAM-~30%20MB-34d399.svg" alt="~30 MB RAM" />
     <img src="https://img.shields.io/badge/Arch-aarch64%20%7C%20amd64%20%7C%20armv7-blue.svg" alt="Arquitecturas" />
     <img src="https://img.shields.io/badge/Go-whatsmeow-00ADD8.svg" alt="Go whatsmeow" />
@@ -34,6 +33,9 @@ Convertí WhatsApp en un canal de doble vía privado y sin costos por mensaje pa
 - **Encuestas Interactivas de Seguridad** — Preguntá *"Movimiento en la entrada — ¿qué hacemos?"* (`POST /api/poll`) y dispará acciones en HA según lo que vote la familia (`action_ids`).
 - **Grupos Familiares, Canales y `@Menciones`** — Copiá el ID de cualquier grupo o canal en 1 clic desde el explorador integrado, mencioná personas o actualizá el nombre y foto del grupo.
 - **Eventos de Calendario, GPS y PDFs** — Enviá recordatorios agendables en WhatsApp, ubicaciones, vCards, informes PDF, fotos *ver una vez* (`view_once`) y notas de voz Ogg Opus.
+- **Multi-Cuenta Nativa (~35 MB RAM totales)** — Ejecutá múltiples números de WhatsApp dentro del mismo add-on (`+ Nueva Cuenta` en la UI, cabecera `X-Account-ID`, sesiones separadas) sin contenedores extra ni licencias pagas.
+- **Puente 1-Clic con HA Assist (Texto y Notas de Voz)** — Habilitá números autorizados desde Opciones en HACS para hablar con Assist usando `stt` → `conversation.process` → respuesta por texto o nota de voz Opus vía `tts`.
+- **Pack de Blueprints Oficiales y OpenAPI 3.0** — Importá 3 automatizaciones listas desde `blueprints/automation/whatsapp_studio/` y explorá `GET /api/openapi.json` directo en el panel.
 - **Automatizaciones en Tiempo Real** — Escuchá mensajes entrantes, votos de encuestas y reacciones por WebSocket (`/api/ws`) o webhook firmado con HMAC, con resolución LID → teléfono y listas blancas.
 
 ---

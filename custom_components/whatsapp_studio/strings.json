@@ -7,6 +7,7 @@
         "data": {
           "name": "Instance Name",
           "bridge_url": "Bridge URL",
+          "account_id": "Account ID (e.g. default or work)",
           "api_key": "API Key (optional)",
           "map_poll_actions": "Fire mobile_app_notification_action on poll votes"
         }
@@ -36,6 +37,7 @@
         "menu_options": {
           "add_target": "Add notify destination (contact or group)",
           "remove_target": "Remove notify destination",
+          "assist_settings": "Home Assistant Assist 1-Click Bridge (Text & Voice)",
           "settings": "General settings"
         }
       },
@@ -59,10 +61,24 @@
         "data": {
           "map_poll_actions": "Map poll option action_ids to mobile_app_notification_action events"
         }
+      },
+      "assist_settings": {
+        "title": "Home Assistant Assist Bridge (1-Click)",
+        "description": "Allow authorized WhatsApp senders to talk to Home Assistant Assist using text or voice notes.",
+        "data": {
+          "assist_enabled": "Enable WhatsApp -> Assist Bridge",
+          "assist_allowed_numbers": "Authorized phone numbers (comma-separated, no +)",
+          "assist_prefix": "Command prefix (required in groups, optional in DMs)",
+          "assist_agent_id": "Conversation Agent ID (optional, blank = default Assist)",
+          "assist_stt_entity": "STT Entity for Voice Notes (optional, e.g. stt.whisper)",
+          "assist_tts_entity": "TTS Entity for Voice Replies (optional, e.g. tts.piper)",
+          "assist_reply_voice": "When to reply with a voice note"
+        }
       }
     },
     "error": {
-      "invalid_target": "Provide both a name and a destination."
+      "invalid_target": "Provide both a name and a destination.",
+      "assist_requires_numbers": "Enter at least one authorized phone number before enabling Assist."
     }
   },
   "entity": {

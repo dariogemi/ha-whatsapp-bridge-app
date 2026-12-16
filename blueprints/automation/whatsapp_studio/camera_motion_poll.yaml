@@ -1,0 +1,140 @@
+blueprint:
+  name: "WhatsApp Studio: Camera Motion Alert with Actionable Poll"
+  description: >
+    Captures a snapshot from a camera when motion/person is detected, sends it
+    via WhatsApp Bridge Studio, asks what to do using an interactive poll, and
+    executes the selected Home Assistant action.
+  domain: automation
+  input:
+    motion_sensor:
+      name: Motion or Person Binary Sensor
+      selector:
+        entity:
+          domain: binary_sensor
+    camera_entity:
+      name: Camera Entity
+      selector:
+        entity:
+          domain: camera
+    recipient:
+      name: WhatsApp Recipient or Group ID
+      description: International number (no +) or group JID.
+      selector:
+        text:
+    ha_base_url:
+      name: Home Assistant Local URL
+      default: "http://homeassistant.local:8123"
+      selector:
+        text:
+    question:
+      name: Poll Question
+      default: "Motion detected — how should Home Assistant respond?"
+      selector:
+        text:
+    option_1:
+      name: Option 1 Label
+      default: "Trigger Siren / Alert"
+      selector:
+        text:
+    action_1:
+      name: Option 1 Action ID
+      default: "WA_MOTION_ACTION_1"
+      selector:
+        text:
+    option_2:
+      name: Option 2 Label
+      default: "Turn On Porch Lights"
+      selector:
+        text:
+    action_2:
+      name: Option 2 Action ID
+      default: "WA_MOTION_ACTION_2"
+      selector:
+        text:
+    option_3:
+      name: Option 3 Label
+      default: "Dismiss / False Alarm"
+      selector:
+        text:
+    action_3:
+      name: Option 3 Action ID
+      default: "WA_MOTION_DISMISS"
+      selector:
+        text:
+    action_1_sequence:
+      name: Actions when Option 1 is voted
+      default: []
+      selector:
+        action:
+    action_2_sequence:
+      name: Actions when Option 2 is voted
+      default: []
+      selector:
+        action:
+    timeout_minutes:
+      name: Wait Timeout (minutes)
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 60
+          unit_of_measurement: minutes
+
+mode: single
+
+variables:
+  cam_ent: !input camera_entity
+  base_url: !input ha_base_url
+  target_rcpt: !input recipient
+  act_1: !input action_1
+  act_2: !input action_2
+  act_3: !input action_3
+
+trigger:
+  - platform: state
+    entity_id: !input motion_sensor
+    to: "on"
+
+action:
+  - action: camera.snapshot
+    target:
+      entity_id: "{{ cam_ent }}"
+    data:
+      filename: "/config/www/snapshots/wa_blueprint_latest.jpg"
+
+  - action: whatsapp_studio.send_message
+    data:
+      recipient: "{{ target_rcpt }}"
+      message: "Camera alert triggered on {{ state_attr(cam_ent, 'friendly_name') | default(cam_ent) }}."
+      media_url: "{{ base_url | regex_replace('/+$', '') }}/local/snapshots/wa_blueprint_latest.jpg"
+      filename: "snapshot.jpg"
+
+  - action: whatsapp_studio.send_poll
+    data:
+      recipient: "{{ target_rcpt }}"
+      question: !input question
+      options:
+        - !input option_1
+        - !input option_2
+        - !input option_3
+      action_ids:
+        - !input action_1
+        - !input action_2
+        - !input action_3
+
+  - wait_for_trigger:
+      - platform: event
+        event_type: mobile_app_notification_action
+    timeout:
+      minutes: !input timeout_minutes
+    continue_on_timeout: false
+
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ wait.trigger.event.data.action == act_1 }}"
+        sequence: !input action_1_sequence
+      - conditions:
+          - condition: template
+            value_template: "{{ wait.trigger.event.data.action == act_2 }}"
+        sequence: !input action_2_sequence

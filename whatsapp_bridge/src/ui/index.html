@@ -270,6 +270,34 @@
       color: var(--champagne); font-weight: 600; margin-bottom: 4px;
     }
     .event-item pre { font-size: 0.76rem; color: #cbd5e1; white-space: pre-wrap; word-break: break-word; }
+
+    .accounts-bar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      background: rgba(14, 20, 38, 0.72);
+      border: 1px solid var(--border-soft);
+      border-radius: 14px; padding: 10px 14px; margin-bottom: 14px;
+    }
+    .acct-pill {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 6px 12px; border-radius: 999px;
+      border: 1px solid var(--border-soft);
+      background: rgba(7, 10, 19, 0.72);
+      color: var(--text); font-size: 0.82rem; font-weight: 600;
+      cursor: pointer; transition: all 0.15s ease;
+    }
+    .acct-pill.active { border-color: var(--gold); background: rgba(212, 175, 55, 0.16); color: var(--champagne); }
+    .acct-del { background: none; border: none; color: var(--rose); cursor: pointer; font-size: 0.9rem; padding: 0 2px; }
+    .openapi-list { max-height: 290px; overflow-y: auto; margin-top: 12px; display: flex; flex-direction: column; gap: 7px; }
+    .openapi-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 10px; border-radius: 9px;
+      background: rgba(5, 8, 16, 0.85); border: 1px solid var(--border-soft);
+      font-size: 0.79rem;
+    }
+    .method-badge { font-family: monospace; font-weight: 700; padding: 2px 6px; border-radius: 6px; font-size: 0.72rem; }
+    .m-GET { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
+    .m-POST { background: rgba(52, 211, 153, 0.18); color: #6ee7b7; }
+    .m-DELETE { background: rgba(251, 113, 133, 0.18); color: #fda4af; }
   </style>
 </head>
 <body>
@@ -280,7 +308,7 @@
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-12.5 7.5L3 20.5l1.6-5.2A8.5 8.5 0 1 1 21 11.5z"/></svg>
         </div>
         <div>
-          <h1>WhatsApp Bridge Studio <span style="font-size:0.78rem;color:var(--muted);font-weight:400;" id="verBadge">v1.1</span></h1>
+          <h1>WhatsApp Bridge Studio <span style="font-size:0.78rem;color:var(--muted);font-weight:400;" id="verBadge">v2.0</span></h1>
           <p id="subInfo">Cargando estado del servicio...</p>
         </div>
       </div>
@@ -292,6 +320,23 @@
         <button class="btn btn-danger" id="btnLogout" type="button">Nuevo QR / Desvincular</button>
       </div>
     </header>
+
+    <div class="accounts-bar" id="accountsBar">
+      <span style="font-size:0.76rem; color:var(--champagne); text-transform:uppercase; letter-spacing:0.06em;">Cuentas:</span>
+      <div id="accountsPills" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
+      <button class="btn btn-sm" id="btnToggleNewAcct" type="button" style="margin-left:auto;">+ Nueva Cuenta</button>
+    </div>
+    <div class="card" id="newAcctCard" style="display:none; margin-bottom:14px;">
+      <form id="newAcctForm" class="form-grid">
+        <div class="field"><label for="newAcctId">ID cuenta (minúsculas, sin espacios)</label><input id="newAcctId" type="text" placeholder="ej: trabajo" /></div>
+        <div class="field"><label for="newAcctLabel">Etiqueta visible</label><input id="newAcctLabel" type="text" placeholder="ej: WhatsApp Trabajo" /></div>
+        <div class="field full" style="flex-direction:row; gap:10px;">
+          <button class="btn btn-gold btn-sm" type="submit">Crear Cuenta</button>
+          <button class="btn btn-sm" id="btnCancelNewAcct" type="button">Cancelar</button>
+        </div>
+      </form>
+      <div class="msg-box" id="acctMsg"></div>
+    </div>
 
     <div class="auth-banner" id="authBanner">
       <span style="font-size:0.86rem; color:#fde68a;">Este puente exige <strong>API Key</strong> fuera de HA Ingress. Ingresala para desbloquear el panel:</span>
@@ -619,16 +664,14 @@
         </div>
 
         <div class="card col-5">
-          <div class="card-title"><span>Integración HA &amp; Endpoints v1.1</span></div>
+          <div class="card-title">
+            <span>Integración HA &amp; OpenAPI 3.0</span>
+            <a class="btn btn-sm" href="./api/openapi.json" target="_blank" style="text-decoration:none;">openapi.json</a>
+          </div>
           <pre class="snippet" id="haSnippet"></pre>
-          <pre class="snippet" style="margin-top:12px;">GET  /health
-GET  /api/status | /api/groups | /api/events | /api/logs
-WS   /api/ws (eventos en vivo + RPC)
-POST /api/pair-phone | /api/reconnect | /api/logout
-POST /api/ha-send | /api/send | /api/broadcast
-POST /api/poll | /api/event | /api/location | /api/contact
-POST /api/react | /api/edit | /api/revoke | /api/mark-read
-POST /api/group/subject | /api/group/picture</pre>
+          <div class="openapi-list" id="openapiList">
+            <p style="color:var(--muted); font-size:0.82rem;">Cargando especificación OpenAPI...</p>
+          </div>
         </div>
       </div>
     </section>
@@ -640,13 +683,15 @@ POST /api/group/subject | /api/group/picture</pre>
     let LAST_PAIR_CODE = '';
     let WS_CONN = null;
     let EVENT_ITEMS = [];
+    let ACCOUNTS = [];
+    let CURRENT_ACCOUNT_ID = localStorage.getItem('wa_studio_acct') || 'default';
 
     function getSessionKey() {
       return sessionStorage.getItem('wa_bridge_api_key') || '';
     }
 
     function authHeaders(extra = {}) {
-      const h = { ...extra };
+      const h = { ...extra, 'X-Account-ID': CURRENT_ACCOUNT_ID };
       const k = getSessionKey();
       if (k) h['X-API-Key'] = k;
       return h;
@@ -720,7 +765,7 @@ POST /api/group/subject | /api/group/picture</pre>
       } else if (st.qr_pending) {
         const k = getSessionKey();
         const tokQ = k ? `&token=${encodeURIComponent(k)}` : '';
-        qrBox.innerHTML = `<img class="qr-img" src="./api/qr.png?t=${Date.now()}${tokQ}" alt="QR WhatsApp" /><p style="color:var(--champagne); font-size:0.86rem;">Escaneá desde <strong>WhatsApp → Dispositivos vinculados → Vincular dispositivo</strong>.</p>`;
+        qrBox.innerHTML = `<img class="qr-img" src="./api/qr.png?account_id=${encodeURIComponent(CURRENT_ACCOUNT_ID)}&t=${Date.now()}${tokQ}" alt="QR WhatsApp" /><p style="color:var(--champagne); font-size:0.86rem;">Escaneá desde <strong>WhatsApp → Dispositivos vinculados → Vincular dispositivo</strong> (${st.account_id || 'default'}).</p>`;
       } else {
         qrBox.innerHTML = `<p style="color:#fde68a;">Estado: ${st.state || 'conectando'}...</p>${st.last_error ? `<p style="color:#fecdd3; font-size:0.82rem; margin-top:8px;">${st.last_error}</p>` : ''}`;
       }
@@ -735,9 +780,90 @@ POST /api/group/subject | /api/group/picture</pre>
       document.getElementById('haSnippet').textContent = buildSnippet(st, LAST_CFG);
     }
 
+    async function loadAccounts() {
+      try {
+        const res = await apiFetch('./api/accounts');
+        if (!res.ok) return;
+        const data = await res.json();
+        ACCOUNTS = data.accounts || [];
+        if (!ACCOUNTS.some(a => a.id === CURRENT_ACCOUNT_ID)) {
+          CURRENT_ACCOUNT_ID = 'default';
+          localStorage.setItem('wa_studio_acct', CURRENT_ACCOUNT_ID);
+        }
+        renderAccountsBar();
+      } catch (_) {}
+    }
+
+    function renderAccountsBar() {
+      const box = document.getElementById('accountsPills');
+      box.innerHTML = '';
+      for (const a of ACCOUNTS) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'acct-pill' + (a.id === CURRENT_ACCOUNT_ID ? ' active' : '');
+        const dotColor = a.connected ? 'var(--emerald)' : (a.qr_pending ? 'var(--amber)' : 'var(--rose)');
+        btn.innerHTML = `<span class="dot" style="background:${dotColor};"></span><span>${a.label || a.id}</span>`;
+        btn.onclick = async () => {
+          CURRENT_ACCOUNT_ID = a.id;
+          localStorage.setItem('wa_studio_acct', CURRENT_ACCOUNT_ID);
+          LAST_GROUPS = [];
+          renderAccountsBar();
+          await loadStatus();
+        };
+        if (!a.is_default) {
+          const del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'acct-del';
+          del.title = 'Eliminar cuenta';
+          del.textContent = '×';
+          del.onclick = async (ev) => {
+            ev.stopPropagation();
+            if (!confirm(`¿Eliminar la cuenta secundaria "${a.id}" y su sesión?`)) return;
+            await apiFetch(`./api/accounts/${encodeURIComponent(a.id)}`, { method: 'DELETE' });
+            if (CURRENT_ACCOUNT_ID === a.id) CURRENT_ACCOUNT_ID = 'default';
+            await loadAccounts();
+            await loadStatus();
+          };
+          btn.appendChild(del);
+        }
+        box.appendChild(btn);
+      }
+    }
+
+    async function loadOpenAPI() {
+      try {
+        const res = await apiFetch('./api/openapi.json');
+        if (!res.ok) return;
+        const spec = await res.json();
+        const box = document.getElementById('openapiList');
+        box.innerHTML = '';
+        const paths = spec.paths || {};
+        for (const [path, ops] of Object.entries(paths)) {
+          for (const [method, info] of Object.entries(ops)) {
+            const mUp = method.toUpperCase();
+            const row = document.createElement('div');
+            row.className = 'openapi-row';
+            const left = document.createElement('div');
+            left.innerHTML = `<span class="method-badge m-${mUp}">${mUp}</span> <code style="color:var(--champagne);">${path}</code><div style="color:var(--muted); font-size:0.74rem; margin-top:2px;">${info.summary || ''}</div>`;
+            const copyBtn = document.createElement('button');
+            copyBtn.type = 'button';
+            copyBtn.className = 'btn btn-sm';
+            copyBtn.textContent = 'cURL';
+            copyBtn.onclick = async () => {
+              const base = window.location.origin;
+              const curl = `curl -X ${mUp} "${base}${path}" -H "X-Account-ID: ${CURRENT_ACCOUNT_ID}" -H "Content-Type: application/json"`;
+              try { await navigator.clipboard.writeText(curl); showBox('cfgMsg', 'ok', `cURL copiado: ${path}`); } catch (_) {}
+            };
+            row.append(left, copyBtn);
+            box.appendChild(row);
+          }
+        }
+      } catch (_) {}
+    }
+
     async function loadStatus() {
       try {
-        const res = await apiFetch('./api/status');
+        const res = await apiFetch(`./api/status?account_id=${encodeURIComponent(CURRENT_ACCOUNT_ID)}`);
         if (!res.ok) return;
         const st = await res.json();
         applyStatusUI(st);
@@ -850,9 +976,12 @@ POST /api/group/subject | /api/group/picture</pre>
           try {
             const msg = JSON.parse(ev.data);
             if (msg.type === 'status') {
-              applyStatusUI(msg.data);
+              if (!msg.account_id || msg.account_id === CURRENT_ACCOUNT_ID) applyStatusUI(msg.data);
+              loadAccounts();
+            } else if (msg.type === 'accounts_updated') {
+              loadAccounts();
             } else if (msg.type === 'qr') {
-              loadStatus();
+              if (!msg.account_id || msg.account_id === CURRENT_ACCOUNT_ID) loadStatus();
             } else if (msg.type === 'pairing_code' && msg.data && msg.data.code) {
               LAST_PAIR_CODE = msg.data.code;
               document.getElementById('pairCodeVal').textContent = msg.data.code;
@@ -1157,11 +1286,45 @@ POST /api/group/subject | /api/group/picture</pre>
       } catch (_) {}
     });
 
+    document.getElementById('btnToggleNewAcct').addEventListener('click', () => {
+      const card = document.getElementById('newAcctCard');
+      card.style.display = card.style.display === 'none' ? 'block' : 'none';
+    });
+    document.getElementById('btnCancelNewAcct').addEventListener('click', () => {
+      document.getElementById('newAcctCard').style.display = 'none';
+    });
+    document.getElementById('newAcctForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const id = document.getElementById('newAcctId').value.trim().toLowerCase();
+      const label = document.getElementById('newAcctLabel').value.trim();
+      if (!id) return;
+      try {
+        const res = await apiFetch('./api/accounts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, label }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.details || `HTTP ${res.status}`);
+        CURRENT_ACCOUNT_ID = id;
+        localStorage.setItem('wa_studio_acct', CURRENT_ACCOUNT_ID);
+        document.getElementById('newAcctCard').style.display = 'none';
+        document.getElementById('newAcctId').value = '';
+        document.getElementById('newAcctLabel').value = '';
+        await loadAccounts();
+        await loadStatus();
+      } catch (err) {
+        showBox('acctMsg', 'err', err.message);
+      }
+    });
+
     (async () => {
       await loadConfig();
+      await loadAccounts();
       await loadStatus();
       await loadLogs();
       await loadRecentEvents();
+      await loadOpenAPI();
       connectWS();
       setInterval(loadStatus, 5000);
       setInterval(loadLogs, 7000);

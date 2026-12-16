@@ -577,7 +577,7 @@ func (m *BridgeManager) executePoll(ctx context.Context, req pollRequest) (SendR
 
 	m.recordSuccessfulSend()
 	if m.meta != nil {
-		_ = m.meta.SavePoll(string(resp.ID), defaultAccountID, jid.String(), question, opts, req.ActionIDs)
+		_ = m.meta.SavePoll(string(resp.ID), m.AccountID(), jid.String(), question, opts, req.ActionIDs)
 	}
 	m.logs.Add("info", fmt.Sprintf("Sent poll id=%s to %s (%d options)", resp.ID, jid.String(), len(opts)))
 	return SendResult{

@@ -11,8 +11,7 @@
     </a>
   </p>
   <p>
-    <img src="https://img.shields.io/badge/Bridge-1.1.2-gold.svg" alt="Bridge 1.1.2" />
-    <img src="https://img.shields.io/badge/HACS%20Integration-1.2.0-34d399.svg" alt="HACS 1.2.0" />
+    <img src="https://img.shields.io/badge/Version-2.0.0-gold.svg" alt="Version 2.0.0" />
     <img src="https://img.shields.io/badge/RAM-~30%20MB-34d399.svg" alt="~30 MB RAM" />
     <img src="https://img.shields.io/badge/Arch-aarch64%20%7C%20amd64%20%7C%20armv7-blue.svg" alt="Architectures" />
     <img src="https://img.shields.io/badge/Go-whatsmeow-00ADD8.svg" alt="Go whatsmeow" />
@@ -34,6 +33,9 @@ Turn WhatsApp into a zero-fee, private, two-way automation channel for your smar
 - **Interactive Security Polls** — Dispatch single or multi-choice polls (`POST /api/poll`) and trigger automations when someone votes (`poll_vote_received` with HA `action_ids`).
 - **Family Groups, Channels & `@Mentions`** — Discover Group/Channel IDs in 1 click from the built-in explorer, ping members with `@mentions`, update group titles/photos, or target newsletters.
 - **Rich Lifecycle & Utilities** — Calendar events, GPS locations, vCards, emoji reactions, message edits/revokes, reply quoting, `view_once` images, and Ogg Opus voice notes.
+- **Multi-Account Native (~35 MB RAM total)** — Run multiple WhatsApp numbers inside a single Go add-on (`+ Nueva Cuenta` in UI, `X-Account-ID` header, separate SQLite session stores) — zero extra containers or paid licenses.
+- **1-Click Home Assistant Assist (Text & Voice Notes)** — Authorize specific phone numbers inside HACS integration Options to talk directly to Assist via `stt` → `conversation.process` → `tts` Opus voice note or text replies.
+- **Official Blueprints & OpenAPI 3.0** — Import 3 ready-made automations from `blueprints/automation/whatsapp_studio/` and inspect `GET /api/openapi.json` live in the UI.
 - **Real-Time Bidirectional Stream** — Receive messages, resolved poll votes, and reactions over `/api/ws` WebSocket or HMAC-signed webhooks with LID-to-phone resolution and smart allowlists.
 
 ---

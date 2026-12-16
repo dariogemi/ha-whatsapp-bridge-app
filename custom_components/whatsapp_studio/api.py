@@ -60,14 +60,20 @@ class WhatsAppStudioClient:
         session: aiohttp.ClientSession,
         bridge_url: str,
         api_key: str = "",
+        account_id: str = "default",
     ) -> None:
         self._session = session
-        self.http_base, self.ws_url = normalize_urls(bridge_url)
+        self.http_base, base_ws = normalize_urls(bridge_url)
         self.api_key = (api_key or "").strip()
+        self.account_id = (account_id or "default").strip() or "default"
+        self.ws_url = f"{base_ws}?account_id={self.account_id}"
 
     def build_headers(self) -> dict[str, str]:
-        """Build authentication headers when an API key is configured."""
-        headers: dict[str, str] = {"Content-Type": "application/json"}
+        """Build authentication and account headers."""
+        headers: dict[str, str] = {
+            "Content-Type": "application/json",
+            "X-Account-ID": self.account_id,
+        }
         if self.api_key:
             headers["X-API-Key"] = self.api_key
             headers["Authorization"] = f"Bearer {self.api_key}"
@@ -168,6 +174,20 @@ class WhatsAppStudioClient:
 
     async def async_reconnect(self) -> dict[str, Any]:
         return await self._request("POST", "/api/reconnect", payload={}, timeout_sec=15)
+
+    async def async_list_accounts(self) -> dict[str, Any]:
+        return await self._request("GET", "/api/accounts", timeout_sec=10)
+
+    async def async_create_account(self, account_id: str, label: str = "") -> dict[str, Any]:
+        return await self._request(
+            "POST",
+            "/api/accounts",
+            payload={"id": account_id, "label": label},
+            timeout_sec=15,
+        )
+
+    async def async_delete_account(self, account_id: str) -> dict[str, Any]:
+        return await self._request("DELETE", f"/api/accounts/{account_id}", timeout_sec=15)
 
     async def async_ws_loop(
         self,

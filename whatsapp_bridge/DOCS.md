@@ -6,8 +6,7 @@
     Powered by native Go (<code>whatsmeow</code>) · ~30 MB RAM · Zero Chromium · Zero Cloud Fees
   </p>
   <p>
-    <img src="https://img.shields.io/badge/Bridge-1.1.2-gold.svg" alt="Bridge 1.1.2" />
-    <img src="https://img.shields.io/badge/HACS%20Integration-1.2.0-34d399.svg" alt="HACS 1.2.0" />
+    <img src="https://img.shields.io/badge/Bridge%20&%20HACS-2.0.0-gold.svg" alt="Version 2.0.0" />
     <img src="https://img.shields.io/badge/RAM-~30%20MB-34d399.svg" alt="~30 MB RAM" />
     <img src="https://img.shields.io/badge/Arch-aarch64%20%7C%20amd64%20%7C%20armv7-blue.svg" alt="Architectures" />
     <img src="https://img.shields.io/badge/Home%20Assistant-Ingress%20Ready-41BDF5.svg" alt="Ingress Ready" />
@@ -90,7 +89,12 @@ Install the companion **`whatsapp_studio`** custom integration via HACS to get n
 2. Add `https://github.com/dariogemi/ha-whatsapp-bridge-app` with category **Integration**, download **WhatsApp Bridge Studio**, and restart Home Assistant.
 3. Go to **Settings → Devices & services → Add Integration → WhatsApp Bridge Studio**, keep `http://local-whatsapp-bridge:8765` (or enter your add-on Hostname / IP + optional `api_key`), and submit.
 
-Use **Configure** on the integration entry anytime to add saved contacts or groups as native `notify` entities, or call actions directly in Automations (`whatsapp_studio.send_message`, `whatsapp_studio.send_poll`, `whatsapp_studio.send_event`, `whatsapp_studio.send_broadcast`, `whatsapp_studio.react`, `whatsapp_studio.edit_message`, `whatsapp_studio.get_groups`, and more).
+Use **Configure** on the integration entry anytime to add saved contacts or groups as native `notify` entities, enable the **1-Click Home Assistant Assist Bridge** (answer authorized text and voice notes via STT → Assist → TTS), or call actions directly in Automations (`whatsapp_studio.send_message`, `whatsapp_studio.send_poll`, `whatsapp_studio.send_event`, `whatsapp_studio.send_broadcast`, `whatsapp_studio.react`, `whatsapp_studio.edit_message`, `whatsapp_studio.get_groups`, and more).
+
+### Official Blueprints & Multi-Account Support (`v2.0.0`)
+- **Multi-Account in One Add-on (~35 MB total RAM):** Click **+ Nueva Cuenta** in the Studio Web UI to link additional WhatsApp numbers cleanly inside the same container (`X-Account-ID` / `?account_id=<id>`), then add extra entries in Home Assistant targeting each `account_id`.
+- **3 Ready-to-Import Blueprints** in [`blueprints/automation/whatsapp_studio/`](https://github.com/dariogemi/ha-whatsapp-bridge-app/tree/main/blueprints/automation/whatsapp_studio): Camera Motion Alert + Actionable Poll, Daily Home Digest, and Keyword Command + Emoji Reaction.
+- **Interactive OpenAPI 3.0 Spec:** Available live at `GET /api/openapi.json` and inside the **Configuración & API** tab with 1-click *Copy cURL*.
 
 ---
 

@@ -40,13 +40,15 @@ type WSRPCResponse struct {
 }
 
 type wsClient struct {
-	ch chan []byte
+	ch            chan []byte
+	accountFilter string
 }
 
 type EventHub struct {
-	mu      sync.RWMutex
-	clients map[*wsClient]struct{}
-	seq     atomic.Uint64
+	mu       sync.RWMutex
+	clients  map[*wsClient]struct{}
+	seq      atomic.Uint64
+	registry *AccountRegistry
 }
 
 func NewEventHub() *EventHub {
@@ -92,6 +94,9 @@ func (h *EventHub) makeEnvelope(eventType, accountID string, data interface{}) (
 }
 
 func (h *EventHub) Broadcast(eventType, accountID string, data interface{}) {
+	if accountID == "" {
+		accountID = defaultAccountID
+	}
 	raw, err := h.makeEnvelope(eventType, accountID, data)
 	if err != nil {
 		return
@@ -99,10 +104,12 @@ func (h *EventHub) Broadcast(eventType, accountID string, data interface{}) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	for c := range h.clients {
+		if c.accountFilter != "" && c.accountFilter != "*" && c.accountFilter != accountID && eventType != "accounts_updated" {
+			continue
+		}
 		select {
 		case c.ch <- raw:
 		default:
-			// Slow consumer: drop event rather than blocking broadcast
 		}
 	}
 }
@@ -120,10 +127,25 @@ func (h *EventHub) sendOne(c *wsClient, payload []byte) {
 	}
 }
 
-func (m *BridgeManager) HandleWS(w http.ResponseWriter, r *http.Request) {
+func (m *BridgeManager) serveWSSession(w http.ResponseWriter, r *http.Request, reg *AccountRegistry) {
 	if !m.checkAPIKey(r, true) {
 		writeJSON(w, http.StatusUnauthorized, map[string]interface{}{"ok": false, "details": "Invalid or missing API Key"})
 		return
+	}
+
+	filter := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("account_id")))
+	if filter == "" {
+		filter = strings.ToLower(strings.TrimSpace(r.Header.Get("X-Account-ID")))
+	}
+
+	targetMgr := m
+	if reg != nil && filter != "" && filter != "*" {
+		found, ok := reg.Get(filter)
+		if !ok {
+			writeJSON(w, http.StatusNotFound, map[string]interface{}{"ok": false, "details": "unknown account_id"})
+			return
+		}
+		targetMgr = found
 	}
 
 	m.mu.RLock()
@@ -138,35 +160,39 @@ func (m *BridgeManager) HandleWS(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.CloseNow()
 
-	client := &wsClient{ch: make(chan []byte, 64)}
+	client := &wsClient{ch: make(chan []byte, 64), accountFilter: filter}
 	m.hub.addClient(client)
 	defer m.hub.removeClient(client)
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
-	// Send initial status snapshot
-	if raw, err := m.hub.makeEnvelope("status", defaultAccountID, m.statusSnapshot()); err == nil {
+	// Send initial status snapshot for target account
+	if raw, err := m.hub.makeEnvelope("status", targetMgr.AccountID(), targetMgr.statusSnapshot()); err == nil {
 		m.hub.sendOne(client, raw)
 	}
-	// If QR is pending, push qr event immediately
-	m.mu.RLock()
-	qrPNG := m.qrPNG
-	qrCode := m.qrCode
-	connState := m.client != nil && m.client.IsConnected() && m.client.IsLoggedIn()
-	m.mu.RUnlock()
+	if reg != nil && (filter == "" || filter == "*") {
+		if raw, err := m.hub.makeEnvelope("accounts_updated", defaultAccountID, map[string]interface{}{"accounts": reg.List()}); err == nil {
+			m.hub.sendOne(client, raw)
+		}
+	}
+
+	targetMgr.mu.RLock()
+	qrPNG := targetMgr.qrPNG
+	qrCode := targetMgr.qrCode
+	connState := targetMgr.client != nil && targetMgr.client.IsConnected() && targetMgr.client.IsLoggedIn()
+	targetMgr.mu.RUnlock()
 	if !connState && len(qrPNG) > 0 {
 		qrPayload := map[string]interface{}{
 			"qr_pending":  true,
 			"qr_code":     qrCode,
 			"qr_data_url": "data:image/png;base64," + base64.StdEncoding.EncodeToString(qrPNG),
 		}
-		if raw, err := m.hub.makeEnvelope("qr", defaultAccountID, qrPayload); err == nil {
+		if raw, err := m.hub.makeEnvelope("qr", targetMgr.AccountID(), qrPayload); err == nil {
 			m.hub.sendOne(client, raw)
 		}
 	}
 
-	// Writer goroutine + 30s keepalive ping
 	writerDone := make(chan struct{})
 	go func() {
 		defer close(writerDone)
@@ -199,7 +225,6 @@ func (m *BridgeManager) HandleWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	// Reader loop for optional JSON RPC commands
 	for {
 		_, data, err := conn.Read(ctx)
 		if err != nil {
@@ -209,7 +234,19 @@ func (m *BridgeManager) HandleWS(w http.ResponseWriter, r *http.Request) {
 		if err := json.Unmarshal(data, &req); err != nil {
 			continue
 		}
-		resp := m.handleWSCommand(ctx, req)
+		execMgr := targetMgr
+		if reg != nil {
+			acc := strings.TrimSpace(req.AccountID)
+			if acc == "" && filter != "" && filter != "*" {
+				acc = filter
+			}
+			if acc != "" {
+				if found, ok := reg.Get(acc); ok {
+					execMgr = found
+				}
+			}
+		}
+		resp := execMgr.handleWSCommand(ctx, req)
 		if raw, err := json.Marshal(resp); err == nil {
 			m.hub.sendOne(client, raw)
 		}
@@ -218,10 +255,18 @@ func (m *BridgeManager) HandleWS(w http.ResponseWriter, r *http.Request) {
 	<-writerDone
 }
 
+func (m *BridgeManager) HandleWS(w http.ResponseWriter, r *http.Request) {
+	m.serveWSSession(w, r, m.registry)
+}
+
+func (r *AccountRegistry) HandleWS(w http.ResponseWriter, req *http.Request) {
+	r.DefaultManager().serveWSSession(w, req, r)
+}
+
 func (m *BridgeManager) handleWSCommand(ctx context.Context, req WSRPCRequest) WSRPCResponse {
-	acc := req.AccountID
+	acc := strings.TrimSpace(req.AccountID)
 	if acc == "" {
-		acc = defaultAccountID
+		acc = m.AccountID()
 	}
 	resp := WSRPCResponse{
 		V:         1,

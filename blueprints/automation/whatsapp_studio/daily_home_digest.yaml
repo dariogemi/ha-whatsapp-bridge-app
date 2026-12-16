@@ -1,0 +1,53 @@
+blueprint:
+  name: "WhatsApp Studio: Daily Smart Home Digest"
+  description: >
+    Sends a daily morning summary to a WhatsApp contact or group with weather
+    and customizable Home Assistant template status.
+  domain: automation
+  input:
+    send_time:
+      name: Daily Send Time
+      default: "08:00:00"
+      selector:
+        time:
+    recipient:
+      name: Phone Number (leave blank if using Group ID)
+      default: ""
+      selector:
+        text:
+    group_id:
+      name: Group ID (leave blank if using Phone Number)
+      default: ""
+      selector:
+        text:
+    weather_entity:
+      name: Weather Entity
+      selector:
+        entity:
+          domain: weather
+    summary_template:
+      name: Extra Status Template
+      default: "All core home systems online."
+      selector:
+        text:
+          multiline: true
+
+mode: single
+
+variables:
+  weather_ent: !input weather_entity
+  extra_text: !input summary_template
+
+trigger:
+  - platform: time
+    at: !input send_time
+
+action:
+  - action: whatsapp_studio.send_message
+    data:
+      recipient: !input recipient
+      group_id: !input group_id
+      message: >
+        *Daily Home Digest*
+        Weather: {{ states(weather_ent) }} ({{ state_attr(weather_ent, 'temperature') }}°)
+        {{ extra_text }}

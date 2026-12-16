@@ -30,12 +30,12 @@ func (m *BridgeManager) setQR(code string) {
 	m.mu.Unlock()
 
 	if code != "" && m.hub != nil {
-		m.hub.Broadcast("qr", defaultAccountID, map[string]interface{}{
+		m.hub.Broadcast("qr", m.AccountID(), map[string]interface{}{
 			"qr_pending":  true,
 			"qr_code":     code,
 			"qr_data_url": "data:image/png;base64," + base64.StdEncoding.EncodeToString(png),
 		})
-		m.hub.Broadcast("status", defaultAccountID, m.statusSnapshot())
+		m.hub.Broadcast("status", m.AccountID(), m.statusSnapshot())
 	}
 }
 
@@ -134,7 +134,7 @@ func (m *BridgeManager) PairPhone(ctx context.Context, rawPhone string) (string,
 
 	m.logs.Add("info", fmt.Sprintf("Generated 8-digit pairing code for %s", digits))
 	if m.hub != nil {
-		m.hub.Broadcast("pairing_code", defaultAccountID, map[string]interface{}{
+		m.hub.Broadcast("pairing_code", m.AccountID(), map[string]interface{}{
 			"code":           formatted,
 			"phone":          digits,
 			"expires_in_sec": 160,

@@ -1,0 +1,79 @@
+blueprint:
+  name: "WhatsApp Studio: Keyword Command with Emoji Reaction"
+  description: >
+    Listens for incoming WhatsApp messages containing a keyword from an authorized
+    sender or group, reacts with an emoji, runs custom Home Assistant actions, and
+    replies quoting the original message.
+  domain: automation
+  input:
+    from_number:
+      name: Allowed Sender Phone (optional, blank = any)
+      default: ""
+      selector:
+        text:
+    from_group:
+      name: Exact Group Name (optional, blank = any)
+      default: ""
+      selector:
+        text:
+    keyword:
+      name: Trigger Keyword (case-insensitive)
+      default: "status"
+      selector:
+        text:
+    react_emoji:
+      name: Acknowledgment Emoji (blank = skip)
+      default: "✅"
+      selector:
+        text:
+    confirmation_message:
+      name: Reply Message
+      default: "Command executed by Home Assistant."
+      selector:
+        text:
+    actions:
+      name: Actions to Run
+      default: []
+      selector:
+        action:
+
+mode: queued
+
+variables:
+  req_number: !input from_number
+  req_group: !input from_group
+  req_keyword: !input keyword
+  emoji_val: !input react_emoji
+
+trigger:
+  - platform: event
+    event_type: whatsapp_studio_message_received
+
+condition:
+  - condition: template
+    value_template: >
+      {% set d = trigger.event.data %}
+      {% set ok_from = (req_number == '') or (req_number | replace('+', '') in (d.sender | default(''))) %}
+      {% set ok_grp = (req_group == '') or ((d.chat_name | default('') | lower) == (req_group | lower)) %}
+      {% set ok_kw = (req_keyword | lower) in (d.body | default('') | lower) %}
+      {{ (not d.from_me) and ok_from and ok_grp and ok_kw }}
+
+action:
+  - if:
+      - condition: template
+        value_template: "{{ emoji_val | trim != '' }}"
+    then:
+      - action: whatsapp_studio.react
+        data:
+          recipient: "{{ trigger.event.data.from }}"
+          message_id: "{{ trigger.event.data.message_id }}"
+          emoji: "{{ emoji_val }}"
+
+  - choose: []
+    default: !input actions
+
+  - action: whatsapp_studio.send_message
+    data:
+      recipient: "{{ trigger.event.data.from }}"
+      message: !input confirmation_message
+      reply_to: "{{ trigger.event.data.message_id }}"

@@ -6,8 +6,22 @@ DEFAULT_BRIDGE_URL = "http://local-whatsapp-bridge:8765"
 
 CONF_BRIDGE_URL = "bridge_url"
 CONF_API_KEY = "api_key"
+CONF_ACCOUNT_ID = "account_id"
+DEFAULT_ACCOUNT_ID = "default"
 CONF_TARGETS = "targets"
 CONF_MAP_POLL_ACTIONS = "map_poll_actions"
+
+CONF_ASSIST_ENABLED = "assist_enabled"
+CONF_ASSIST_ALLOWED_NUMBERS = "assist_allowed_numbers"
+CONF_ASSIST_PREFIX = "assist_prefix"
+CONF_ASSIST_AGENT_ID = "assist_agent_id"
+CONF_ASSIST_STT_ENTITY = "assist_stt_entity"
+CONF_ASSIST_TTS_ENTITY = "assist_tts_entity"
+CONF_ASSIST_REPLY_VOICE = "assist_reply_voice"
+
+ASSIST_REPLY_NEVER = "never"
+ASSIST_REPLY_ON_VOICE = "on_voice"
+ASSIST_REPLY_ALWAYS = "always"
 
 TARGET_TYPE_NUMBER = "number"
 TARGET_TYPE_GROUP = "group"

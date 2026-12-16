@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -286,5 +287,89 @@ func TestShouldProcessIncomingFilters(t *testing.T) {
 	}
 	if shouldProcessIncoming(IncomingFilterMeta{Mode: "all", IsBroadcast: true, SenderPhone: "59899111222"}) {
 		t.Fatalf("status@broadcast must be ignored")
+	}
+}
+
+func TestMultiAccountRegistryAndOpenAPI(t *testing.T) {
+	storeDir := t.TempDir()
+	meta, err := OpenMetaStore(filepath.Join(storeDir, "bridge_meta.db"))
+	if err != nil {
+		t.Fatalf("OpenMetaStore failed: %v", err)
+	}
+	cfg := defaultConfig()
+	reg, err := NewAccountRegistry(cfg, "", false, storeDir, meta)
+	if err != nil {
+		t.Fatalf("NewAccountRegistry failed: %v", err)
+	}
+	defer reg.CloseAll()
+
+	handler := reg.buildMux()
+
+	// 1. Create secondary account 'work' without connecting external WhatsApp socket
+	bodyCreate := bytes.NewBufferString(`{"id":"work","label":"Work Phone","auto_connect":false}`)
+	reqCreate := httptest.NewRequest(http.MethodPost, "/api/accounts", bodyCreate)
+	wCreate := httptest.NewRecorder()
+	handler.ServeHTTP(wCreate, reqCreate)
+	if wCreate.Code != http.StatusCreated {
+		t.Fatalf("expected 201 creating 'work', got %d: %s", wCreate.Code, wCreate.Body.String())
+	}
+
+	// 2. List accounts returns default + work
+	reqList := httptest.NewRequest(http.MethodGet, "/api/accounts", nil)
+	wList := httptest.NewRecorder()
+	handler.ServeHTTP(wList, reqList)
+	var listResp struct {
+		OK       bool             `json:"ok"`
+		Accounts []AccountSummary `json:"accounts"`
+	}
+	_ = json.Unmarshal(wList.Body.Bytes(), &listResp)
+	if len(listResp.Accounts) != 2 {
+		t.Fatalf("expected 2 accounts, got %d", len(listResp.Accounts))
+	}
+
+	// 3. Status routing by X-Account-ID resolves 'work'
+	reqSt := httptest.NewRequest(http.MethodGet, "/api/status", nil)
+	reqSt.Header.Set("X-Account-ID", "work")
+	wSt := httptest.NewRecorder()
+	handler.ServeHTTP(wSt, reqSt)
+	var stBody map[string]interface{}
+	_ = json.Unmarshal(wSt.Body.Bytes(), &stBody)
+	if stBody["account_id"] != "work" {
+		t.Fatalf("expected account_id 'work', got %v", stBody["account_id"])
+	}
+
+	// 4. Cannot delete 'default' -> 400
+	reqDelDef := httptest.NewRequest(http.MethodDelete, "/api/accounts/default", nil)
+	wDelDef := httptest.NewRecorder()
+	handler.ServeHTTP(wDelDef, reqDelDef)
+	if wDelDef.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 deleting default, got %d", wDelDef.Code)
+	}
+
+	// 5. Delete 'work' -> 200
+	reqDelWork := httptest.NewRequest(http.MethodDelete, "/api/accounts/work", nil)
+	wDelWork := httptest.NewRecorder()
+	handler.ServeHTTP(wDelWork, reqDelWork)
+	if wDelWork.Code != http.StatusOK {
+		t.Fatalf("expected 200 deleting work, got %d", wDelWork.Code)
+	}
+
+	// 6. OpenAPI 3.0.3 spec returns valid schema with multi-account & messaging paths
+	reqOA := httptest.NewRequest(http.MethodGet, "/api/openapi.json", nil)
+	wOA := httptest.NewRecorder()
+	handler.ServeHTTP(wOA, reqOA)
+	if wOA.Code != http.StatusOK {
+		t.Fatalf("expected 200 for /api/openapi.json, got %d", wOA.Code)
+	}
+	var spec map[string]interface{}
+	_ = json.Unmarshal(wOA.Body.Bytes(), &spec)
+	if spec["openapi"] != "3.0.3" {
+		t.Fatalf("expected openapi 3.0.3, got %v", spec["openapi"])
+	}
+	paths, _ := spec["paths"].(map[string]interface{})
+	for _, must := range []string{"/health", "/api/accounts", "/api/ha-send", "/api/poll", "/api/ws"} {
+		if _, ok := paths[must]; !ok {
+			t.Fatalf("missing OpenAPI path %s", must)
+		}
 	}
 }

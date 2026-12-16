@@ -15,10 +15,13 @@ from homeassistant.helpers import aiohttp_client, issue_registry as ir
 from homeassistant.helpers.event import async_track_time_interval
 
 from .api import BridgeAuthError, BridgeConnectionError, WhatsAppStudioClient
+from .assist_bridge import WhatsAppAssistBridge
 from .const import (
+    CONF_ACCOUNT_ID,
     CONF_API_KEY,
     CONF_BRIDGE_URL,
     CONF_MAP_POLL_ACTIONS,
+    DEFAULT_ACCOUNT_ID,
     DOMAIN,
     EVENT_GROUPS_RECEIVED,
     EVENT_MESSAGE_RECEIVED,
@@ -43,7 +46,9 @@ class WhatsAppStudioCoordinator:
             session=session,
             bridge_url=entry.data[CONF_BRIDGE_URL],
             api_key=entry.data.get(CONF_API_KEY, ""),
+            account_id=entry.data.get(CONF_ACCOUNT_ID, DEFAULT_ACCOUNT_ID),
         )
+        self.assist = WhatsAppAssistBridge(hass, self)
         self.status: dict[str, Any] = {}
         self.groups: list[dict[str, Any]] = []
         self.bridge_online: bool = False
@@ -240,6 +245,7 @@ class WhatsAppStudioCoordinator:
                 "instance": self.entry.title,
             }
             self.hass.bus.async_fire(EVENT_MESSAGE_RECEIVED, payload)
+            self.hass.async_create_task(self.assist.async_handle_message(data))
             self._notify_listeners()
         elif ev_type == "poll_vote_received":
             payload = {

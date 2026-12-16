@@ -275,10 +275,10 @@ func (q *BroadcastQueue) runJob(ctx context.Context, item queuedBroadcast) *Broa
 	q.mu.Unlock()
 
 	if q.mgr.hub != nil {
-		q.mgr.hub.Broadcast("broadcast_done", defaultAccountID, &cp)
+		q.mgr.hub.Broadcast("broadcast_done", q.mgr.AccountID(), &cp)
 	}
 	if q.mgr.meta != nil {
-		_ = q.mgr.meta.RecordEvent(defaultAccountID, "broadcast_done", &cp)
+		_ = q.mgr.meta.RecordEvent(q.mgr.AccountID(), "broadcast_done", &cp)
 	}
 	return &cp
 }
@@ -355,7 +355,7 @@ func (m *BridgeManager) handleBroadcast(w http.ResponseWriter, r *http.Request) 
 	jobID := fmt.Sprintf("bc_%d_%04d", time.Now().UnixMilli(), rand.Intn(10000))
 	job := &BroadcastJob{
 		ID:        jobID,
-		AccountID: defaultAccountID,
+		AccountID: m.AccountID(),
 		Status:    "queued",
 		Total:     len(cleanTargets),
 		Results:   []BroadcastTargetResult{},
@@ -393,7 +393,7 @@ func (m *BridgeManager) handleBroadcast(w http.ResponseWriter, r *http.Request) 
 	case m.bcast.ch <- item:
 		writeJSON(w, http.StatusAccepted, map[string]interface{}{
 			"ok":         true,
-			"account_id": defaultAccountID,
+			"account_id": m.AccountID(),
 			"job_id":     jobID,
 			"queued":     len(cleanTargets),
 		})

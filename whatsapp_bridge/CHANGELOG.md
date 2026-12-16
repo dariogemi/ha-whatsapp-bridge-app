@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0 — Suite Premium (Multi-Cuenta + HA Assist Voz/Texto + Blueprints + OpenAPI)
+- **Multi-Cuenta Nativa en 1 solo contenedor (`accounts.go`):** ejecuta múltiples números de WhatsApp simultáneos (~35 MB RAM totales) con perfiles separados bajo `/data/store/accounts/<id>`, migración transparente de `"default"`, endpoints `/api/accounts`, cabecera `X-Account-ID` / `?account_id=`, selector de cuentas en el panel Studio e instancias múltiples en la integración HACS (`account_id`).
+- **Puente 1-Clic con Home Assistant Assist (`assist_bridge.py`):** respondé consultas de texto y **notas de voz** desde números autorizados usando HA **STT** (`stt.*`) → `conversation.process` → respuesta en texto o nota de voz **Opus TTS** (`tts.*`), configurable directo desde la UI de opciones en HACS.
+- **Pack de 3 Blueprints Oficiales (`blueprints/automation/whatsapp_studio/`):** Alerta de cámara con encuesta accionable (`camera_motion_poll.yaml`), Resumen diario (`daily_home_digest.yaml`) y Comando por palabra clave con reacción emoji (`whatsapp_keyword_action.yaml`).
+- **OpenAPI 3.0 embebido (`openapi.go`):** especificación en vivo en `GET /api/openapi.json` y explorador interactivo con botón *Copiar cURL* en la pestaña *Configuración & API*.
+
 ## 1.2.0 (HACS Native Integration) + 1.1.2 (Bridge)
 - **Integración nativa HACS (`custom_components/whatsapp_studio`):** instalación cero-YAML con Config Flow, Reauth Flow, cliente WebSocket en tiempo real (`/api/ws`), entidades `notify` configurables por contacto/grupo, 13 acciones `whatsapp_studio.*` con selectores UI (`send_message`, `send_poll`, `send_event`, `send_location`, `send_contact`, `send_broadcast`, `react`, `edit_message`, `revoke_message`, `get_groups`, `set_group_subject`, `set_group_picture`, `pair_phone`), sensores de estado/contadores, botones de reconexión/diagnóstico, Device Triggers y alertas automáticas en *HA Repairs*.
 - **Bridge `1.1.2`:** ignora Estados/Historias (`status@broadcast`) en `inbound.go`, limpia el ruido `[Database WARN]` cuando `log_level` no está en `debug`, y pasa el build `aarch64` de GitHub Actions a runner ARM nativo (`ubuntu-24.04-arm`).

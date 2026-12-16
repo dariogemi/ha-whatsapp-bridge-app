@@ -13,11 +13,24 @@ from homeassistant.core import callback
 from homeassistant.helpers import aiohttp_client
 
 from .api import BridgeAuthError, BridgeConnectionError, WhatsAppStudioClient, normalize_urls
+from .assist_bridge import parse_allowed_numbers
 from .const import (
+    ASSIST_REPLY_ALWAYS,
+    ASSIST_REPLY_NEVER,
+    ASSIST_REPLY_ON_VOICE,
+    CONF_ACCOUNT_ID,
     CONF_API_KEY,
+    CONF_ASSIST_AGENT_ID,
+    CONF_ASSIST_ALLOWED_NUMBERS,
+    CONF_ASSIST_ENABLED,
+    CONF_ASSIST_PREFIX,
+    CONF_ASSIST_REPLY_VOICE,
+    CONF_ASSIST_STT_ENTITY,
+    CONF_ASSIST_TTS_ENTITY,
     CONF_BRIDGE_URL,
     CONF_MAP_POLL_ACTIONS,
     CONF_TARGETS,
+    DEFAULT_ACCOUNT_ID,
     DEFAULT_BRIDGE_URL,
     DEFAULT_NAME,
     DOMAIN,
@@ -41,12 +54,18 @@ class WhatsAppStudioConfigFlow(ConfigFlow, domain=DOMAIN):
             raw_url = user_input[CONF_BRIDGE_URL]
             http_base, _ = normalize_urls(raw_url)
             api_key = (user_input.get(CONF_API_KEY) or "").strip()
+            account_id = (user_input.get(CONF_ACCOUNT_ID) or DEFAULT_ACCOUNT_ID).strip().lower() or DEFAULT_ACCOUNT_ID
 
-            await self.async_set_unique_id(http_base)
+            await self.async_set_unique_id(f"{http_base}#{account_id}")
             self._abort_if_unique_id_configured()
 
             session = aiohttp_client.async_get_clientsession(self.hass)
-            client = WhatsAppStudioClient(session=session, bridge_url=http_base, api_key=api_key)
+            client = WhatsAppStudioClient(
+                session=session,
+                bridge_url=http_base,
+                api_key=api_key,
+                account_id=account_id,
+            )
             try:
                 await client.async_test_connection()
             except BridgeAuthError:
@@ -62,6 +81,7 @@ class WhatsAppStudioConfigFlow(ConfigFlow, domain=DOMAIN):
                     data={
                         CONF_BRIDGE_URL: http_base,
                         CONF_API_KEY: api_key,
+                        CONF_ACCOUNT_ID: account_id,
                         CONF_MAP_POLL_ACTIONS: bool(user_input.get(CONF_MAP_POLL_ACTIONS, True)),
                     },
                     options={CONF_TARGETS: [], CONF_MAP_POLL_ACTIONS: bool(user_input.get(CONF_MAP_POLL_ACTIONS, True))},
@@ -71,6 +91,7 @@ class WhatsAppStudioConfigFlow(ConfigFlow, domain=DOMAIN):
             {
                 vol.Required(CONF_NAME, default=DEFAULT_NAME): str,
                 vol.Required(CONF_BRIDGE_URL, default=DEFAULT_BRIDGE_URL): str,
+                vol.Optional(CONF_ACCOUNT_ID, default=DEFAULT_ACCOUNT_ID): str,
                 vol.Optional(CONF_API_KEY, default=""): str,
                 vol.Optional(CONF_MAP_POLL_ACTIONS, default=True): bool,
             }
@@ -94,7 +115,8 @@ class WhatsAppStudioConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             new_key = (user_input.get(CONF_API_KEY) or "").strip()
             session = aiohttp_client.async_get_clientsession(self.hass)
-            client = WhatsAppStudioClient(session=session, bridge_url=bridge_url, api_key=new_key)
+            account_id = reauth_entry.data.get(CONF_ACCOUNT_ID, DEFAULT_ACCOUNT_ID)
+            client = WhatsAppStudioClient(session=session, bridge_url=bridge_url, api_key=new_key, account_id=account_id)
             try:
                 await client.async_test_connection()
             except BridgeAuthError:
@@ -134,7 +156,7 @@ class WhatsAppStudioOptionsFlow(OptionsFlow):
     ) -> ConfigFlowResult:
         return self.async_show_menu(
             step_id="init",
-            menu_options=["add_target", "remove_target", "settings"],
+            menu_options=["add_target", "remove_target", "assist_settings", "settings"],
         )
 
     async def async_step_add_target(
@@ -209,3 +231,48 @@ class WhatsAppStudioOptionsFlow(OptionsFlow):
         )
         schema = vol.Schema({vol.Required(CONF_MAP_POLL_ACTIONS, default=cur_map): bool})
         return self.async_show_form(step_id="settings", data_schema=schema)
+
+    async def async_step_assist_settings(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            enabled = bool(user_input.get(CONF_ASSIST_ENABLED, False))
+            allowed = parse_allowed_numbers(user_input.get(CONF_ASSIST_ALLOWED_NUMBERS, ""))
+            if enabled and not allowed:
+                errors["base"] = "assist_requires_numbers"
+            else:
+                new_opts = {
+                    **self._config_entry.options,
+                    CONF_ASSIST_ENABLED: enabled,
+                    CONF_ASSIST_ALLOWED_NUMBERS: (user_input.get(CONF_ASSIST_ALLOWED_NUMBERS) or "").strip(),
+                    CONF_ASSIST_PREFIX: (user_input.get(CONF_ASSIST_PREFIX) or "").strip(),
+                    CONF_ASSIST_AGENT_ID: (user_input.get(CONF_ASSIST_AGENT_ID) or "").strip(),
+                    CONF_ASSIST_STT_ENTITY: (user_input.get(CONF_ASSIST_STT_ENTITY) or "").strip(),
+                    CONF_ASSIST_TTS_ENTITY: (user_input.get(CONF_ASSIST_TTS_ENTITY) or "").strip(),
+                    CONF_ASSIST_REPLY_VOICE: user_input.get(CONF_ASSIST_REPLY_VOICE, ASSIST_REPLY_ON_VOICE),
+                }
+                return self.async_create_entry(title="", data=new_opts)
+
+        opts = self._config_entry.options
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_ASSIST_ENABLED, default=bool(opts.get(CONF_ASSIST_ENABLED, False))): bool,
+                vol.Optional(CONF_ASSIST_ALLOWED_NUMBERS, default=str(opts.get(CONF_ASSIST_ALLOWED_NUMBERS, ""))): str,
+                vol.Optional(CONF_ASSIST_PREFIX, default=str(opts.get(CONF_ASSIST_PREFIX, "!ha"))): str,
+                vol.Optional(CONF_ASSIST_AGENT_ID, default=str(opts.get(CONF_ASSIST_AGENT_ID, ""))): str,
+                vol.Optional(CONF_ASSIST_STT_ENTITY, default=str(opts.get(CONF_ASSIST_STT_ENTITY, ""))): str,
+                vol.Optional(CONF_ASSIST_TTS_ENTITY, default=str(opts.get(CONF_ASSIST_TTS_ENTITY, ""))): str,
+                vol.Required(
+                    CONF_ASSIST_REPLY_VOICE,
+                    default=str(opts.get(CONF_ASSIST_REPLY_VOICE, ASSIST_REPLY_ON_VOICE)),
+                ): vol.In(
+                    {
+                        ASSIST_REPLY_NEVER: "Text only",
+                        ASSIST_REPLY_ON_VOICE: "Voice note when input was voice",
+                        ASSIST_REPLY_ALWAYS: "Always reply with voice note",
+                    }
+                ),
+            }
+        )
+        return self.async_show_form(step_id="assist_settings", data_schema=schema, errors=errors)

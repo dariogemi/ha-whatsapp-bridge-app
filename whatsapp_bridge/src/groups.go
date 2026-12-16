@@ -237,7 +237,7 @@ func (m *BridgeManager) handleGroups(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"ok":         true,
-		"account_id": defaultAccountID,
+		"account_id": m.AccountID(),
 		"count":      len(list),
 		"groups":     list,
 	})

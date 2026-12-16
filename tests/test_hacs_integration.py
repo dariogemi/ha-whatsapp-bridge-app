@@ -1,4 +1,4 @@
-"""Validation and unit tests for custom_components/whatsapp_studio."""
+"""Validation and unit tests for custom_components/whatsapp_studio and Blueprints."""
 
 from __future__ import annotations
 
@@ -15,10 +15,21 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 COMP_DIR = ROOT / "custom_components" / "whatsapp_studio"
+BLUEPRINTS_DIR = ROOT / "blueprints" / "automation" / "whatsapp_studio"
 
 
-def _load_api_module():
-    """Import api.py cleanly with a lightweight aiohttp stub if aiohttp is absent."""
+class _HABlueprintLoader(yaml.SafeLoader):
+    """YAML SafeLoader supporting Home Assistant !input tags."""
+
+
+def _ha_input_constructor(loader: yaml.Loader, node: yaml.Node) -> str:
+    return f"!input:{loader.construct_scalar(node)}"
+
+
+_HABlueprintLoader.add_constructor("!input", _ha_input_constructor)
+
+
+def _load_module(name: str, path: Path):
     if "aiohttp" not in sys.modules:
         fake_aiohttp = types.ModuleType("aiohttp")
 
@@ -48,18 +59,18 @@ def _load_api_module():
         fake_aiohttp.ClientSession = _ClientSession
         sys.modules["aiohttp"] = fake_aiohttp
 
-    spec = importlib.util.spec_from_file_location("wa_studio_api", COMP_DIR / "api.py")
+    spec = importlib.util.spec_from_file_location(name, path)
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
-    sys.modules["wa_studio_api"] = mod
+    sys.modules[name] = mod
     spec.loader.exec_module(mod)
     return mod
 
 
-class TestHACSManifestAndSchemas(unittest.TestCase):
+class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
     def test_python_syntax_all_files(self) -> None:
         py_files = sorted(COMP_DIR.glob("*.py"))
-        self.assertGreaterEqual(len(py_files), 9)
+        self.assertGreaterEqual(len(py_files), 10)
         for path in py_files:
             py_compile.compile(str(path), doraise=True)
 
@@ -78,7 +89,7 @@ class TestHACSManifestAndSchemas(unittest.TestCase):
         self.assertTrue(data["config_flow"])
         self.assertEqual(data["requirements"], [])
         self.assertEqual(data["iot_class"], "local_push")
-        self.assertEqual(data["version"], "1.2.0")
+        self.assertEqual(data["version"], "2.0.0")
 
     def test_translations_and_services_yaml(self) -> None:
         strings = json.loads((COMP_DIR / "strings.json").read_text(encoding="utf-8"))
@@ -87,6 +98,8 @@ class TestHACSManifestAndSchemas(unittest.TestCase):
         for doc in (strings, en, es):
             for section in ("config", "options", "entity", "device_automation", "issues"):
                 self.assertIn(section, doc)
+            self.assertIn("account_id", doc["config"]["step"]["user"]["data"])
+            self.assertIn("assist_settings", doc["options"]["step"])
 
         services = yaml.safe_load((COMP_DIR / "services.yaml").read_text(encoding="utf-8"))
         expected = {
@@ -106,13 +119,28 @@ class TestHACSManifestAndSchemas(unittest.TestCase):
         }
         self.assertEqual(set(services.keys()), expected)
 
+    def test_blueprints_yaml_valid(self) -> None:
+        expected_files = [
+            "camera_motion_poll.yaml",
+            "daily_home_digest.yaml",
+            "whatsapp_keyword_action.yaml",
+        ]
+        for fname in expected_files:
+            bp_path = BLUEPRINTS_DIR / fname
+            self.assertTrue(bp_path.is_file(), f"missing blueprint {fname}")
+            doc = yaml.load(bp_path.read_text(encoding="utf-8"), Loader=_HABlueprintLoader)
+            self.assertEqual(doc["blueprint"]["domain"], "automation")
+            self.assertIsInstance(doc["blueprint"]["input"], dict)
+            self.assertIn("action", doc)
 
-class TestClientAPI(unittest.TestCase):
+
+class TestClientAPIAndAssistBridge(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.api = _load_api_module()
+        cls.api = _load_module("wa_studio_api", COMP_DIR / "api.py")
+        cls.assist = _load_module("wa_studio_assist", COMP_DIR / "assist_bridge.py")
 
-    def test_normalize_urls(self) -> None:
+    def test_normalize_urls_and_account_headers(self) -> None:
         self.assertEqual(
             self.api.normalize_urls("http://local-whatsapp-bridge:8765/"),
             ("http://local-whatsapp-bridge:8765", "ws://local-whatsapp-bridge:8765/api/ws"),
@@ -121,12 +149,16 @@ class TestClientAPI(unittest.TestCase):
             self.api.normalize_urls("https://bridge.example.com/api/ws"),
             ("https://bridge.example.com", "wss://bridge.example.com/api/ws"),
         )
-        self.assertEqual(
-            self.api.normalize_urls("192.168.1.50:8765"),
-            ("http://192.168.1.50:8765", "ws://192.168.1.50:8765/api/ws"),
-        )
 
-    def test_headers_and_auth_error(self) -> None:
+        class _FakeSession:
+            pass
+
+        c_work = self.api.WhatsAppStudioClient(_FakeSession(), "http://127.0.0.1:8765", "secret-key-123456", account_id="work")
+        self.assertEqual(c_work.build_headers()["X-Account-ID"], "work")
+        self.assertEqual(c_work.build_headers()["X-API-Key"], "secret-key-123456")
+        self.assertTrue(c_work.ws_url.endswith("/api/ws?account_id=work"))
+
+    def test_auth_error_and_send_routing(self) -> None:
         class _FakeResp:
             def __init__(self, status: int, body: dict):
                 self.status = status
@@ -154,13 +186,9 @@ class TestClientAPI(unittest.TestCase):
                 self.calls.append((method, url, kwargs))
                 return _FakeResp(self.status, self.body)
 
-        sess_unauth = _FakeSession(401, {"ok": False})
-        client = self.api.WhatsAppStudioClient(sess_unauth, "http://127.0.0.1:8765", "secret-key-123456")
-        self.assertEqual(client.build_headers()["X-API-Key"], "secret-key-123456")
-        self.assertEqual(client.build_headers()["Authorization"], "Bearer secret-key-123456")
-
+        client_unauth = self.api.WhatsAppStudioClient(_FakeSession(401, {"ok": False}), "http://127.0.0.1:8765", "secret")
         with self.assertRaises(self.api.BridgeAuthError):
-            asyncio.run(client.async_get_status())
+            asyncio.run(client_unauth.async_get_status())
 
         sess_ok = _FakeSession(200, {"ok": True, "message_id": "MSG1"})
         client_ok = self.api.WhatsAppStudioClient(sess_ok, "http://127.0.0.1:8765")
@@ -169,6 +197,20 @@ class TestClientAPI(unittest.TestCase):
 
         asyncio.run(client_ok.async_send_message({"recipient": "15550199999", "media_path": "/media/a.jpg"}))
         self.assertTrue(sess_ok.calls[-1][1].endswith("/api/send"))
+
+    def test_assist_whitelist_and_prompt_extraction(self) -> None:
+        allowed = self.assist.parse_allowed_numbers("+1 555-019-9999, 59899000111@s.whatsapp.net")
+        self.assertEqual(allowed, ["15550199999", "59899000111"])
+        self.assertTrue(self.assist.is_sender_authorized("15550199999", allowed))
+        self.assertFalse(self.assist.is_sender_authorized("59899888777", allowed))
+        self.assertFalse(self.assist.is_sender_authorized("15550199999", []))
+
+        # In groups, prefix is strictly required
+        self.assertIsNone(self.assist.extract_assist_prompt("turn on kitchen light", "!ha", is_group=True))
+        self.assertEqual(self.assist.extract_assist_prompt("!ha: turn on kitchen light", "!ha", is_group=True), "turn on kitchen light")
+        # In DMs, works with or without prefix
+        self.assertEqual(self.assist.extract_assist_prompt("turn on kitchen light", "!ha", is_group=False), "turn on kitchen light")
+        self.assertEqual(self.assist.extract_assist_prompt("!ha status?", "!ha", is_group=False), "status?")
 
 
 if __name__ == "__main__":

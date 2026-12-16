@@ -289,11 +289,12 @@ func (m *BridgeManager) downloadIncomingMedia(ctx context.Context, cli *whatsmeo
 }
 
 func (m *BridgeManager) emitInboundEvent(eventType string, payload map[string]interface{}) {
+	accID := m.AccountID()
 	if m.hub != nil {
-		m.hub.Broadcast(eventType, defaultAccountID, payload)
+		m.hub.Broadcast(eventType, accID, payload)
 	}
 	if m.meta != nil {
-		_ = m.meta.RecordEvent(defaultAccountID, eventType, payload)
+		_ = m.meta.RecordEvent(accID, eventType, payload)
 	}
 
 	m.mu.RLock()
@@ -310,7 +311,7 @@ func (m *BridgeManager) postWebhook(targetURL, secret, eventType string, payload
 	envelope := map[string]interface{}{
 		"v":          1,
 		"type":       eventType,
-		"account_id": defaultAccountID,
+		"account_id": m.AccountID(),
 		"ts":         time.Now().UTC().Format(time.RFC3339),
 		"data":       payload,
 	}

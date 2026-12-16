@@ -7,6 +7,7 @@
         "data": {
           "name": "Nombre de la instancia",
           "bridge_url": "URL del puente",
+          "account_id": "ID de cuenta (ej. default o trabajo)",
           "api_key": "API Key (opcional)",
           "map_poll_actions": "Disparar mobile_app_notification_action al recibir votos en encuestas"
         }
@@ -36,6 +37,7 @@
         "menu_options": {
           "add_target": "Agregar destino notify (contacto o grupo)",
           "remove_target": "Eliminar destino notify",
+          "assist_settings": "Puente 1-Clic con Home Assistant Assist (Texto y Voz)",
           "settings": "Ajustes generales"
         }
       },
@@ -59,10 +61,24 @@
         "data": {
           "map_poll_actions": "Mapear action_ids de encuestas a eventos mobile_app_notification_action"
         }
+      },
+      "assist_settings": {
+        "title": "Puente Home Assistant Assist (1-Clic)",
+        "description": "Permite conversar con Home Assistant Assist por WhatsApp mediante texto o notas de voz desde números autorizados.",
+        "data": {
+          "assist_enabled": "Activar puente WhatsApp -> Assist",
+          "assist_allowed_numbers": "Teléfonos autorizados (separados por coma, sin +)",
+          "assist_prefix": "Prefijo de comando (obligatorio en grupos, opcional en chat directo)",
+          "assist_agent_id": "Agent ID de conversación (opcional, vacío = Assist por defecto)",
+          "assist_stt_entity": "Entidad STT para notas de voz (ej. stt.whisper)",
+          "assist_tts_entity": "Entidad TTS para responder con audio (ej. tts.piper)",
+          "assist_reply_voice": "Cuándo responder con nota de voz"
+        }
       }
     },
     "error": {
-      "invalid_target": "Ingresá un nombre y un destino válidos."
+      "invalid_target": "Ingresá un nombre y un destino válidos.",
+      "assist_requires_numbers": "Ingresá al menos un teléfono autorizado antes de activar Assist."
     }
   },
   "entity": {
