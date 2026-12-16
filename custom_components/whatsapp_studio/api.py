@@ -1,0 +1,233 @@
+"""Async HTTP & WebSocket client for WhatsApp Bridge Studio (decoupled from HA)."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable
+import logging
+from typing import Any
+from urllib.parse import urlparse, urlunparse
+
+import aiohttp
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class BridgeAPIError(Exception):
+    """Base error returned by the WhatsApp Bridge Studio HTTP API."""
+
+
+class BridgeAuthError(BridgeAPIError):
+    """Raised when the bridge rejects the API key (HTTP 401/403)."""
+
+
+class BridgeConnectionError(BridgeAPIError):
+    """Raised when the bridge cannot be reached or times out."""
+
+
+def normalize_urls(raw_url: str) -> tuple[str, str]:
+    """Normalize a user-provided bridge URL into (http_base_url, ws_url)."""
+    val = (raw_url or "").strip().rstrip("/")
+    if not val:
+        val = "http://local-whatsapp-bridge:8765"
+
+    if val.startswith("ws://"):
+        val = "http://" + val[5:]
+    elif val.startswith("wss://"):
+        val = "https://" + val[6:]
+    elif "://" not in val:
+        val = "http://" + val
+
+    parsed = urlparse(val)
+    path = parsed.path.rstrip("/")
+    for suffix in ("/api/ws", "/health", "/api/status"):
+        if path.endswith(suffix):
+            path = path[: -len(suffix)]
+            break
+
+    http_base = urlunparse((parsed.scheme, parsed.netloc, path, "", "", "")).rstrip("/")
+    ws_scheme = "wss" if parsed.scheme == "https" else "ws"
+    ws_path = f"{path}/api/ws" if path else "/api/ws"
+    ws_url = urlunparse((ws_scheme, parsed.netloc, ws_path, "", "", ""))
+    return http_base, ws_url
+
+
+class WhatsAppStudioClient:
+    """Client wrapping all HTTP REST and WebSocket endpoints of WhatsApp Bridge Studio."""
+
+    def __init__(
+        self,
+        session: aiohttp.ClientSession,
+        bridge_url: str,
+        api_key: str = "",
+    ) -> None:
+        self._session = session
+        self.http_base, self.ws_url = normalize_urls(bridge_url)
+        self.api_key = (api_key or "").strip()
+
+    def build_headers(self) -> dict[str, str]:
+        """Build authentication headers when an API key is configured."""
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["X-API-Key"] = self.api_key
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        return headers
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        payload: dict[str, Any] | None = None,
+        params: dict[str, str] | None = None,
+        timeout_sec: int = 30,
+    ) -> dict[str, Any]:
+        url = f"{self.http_base}{path}"
+        timeout = aiohttp.ClientTimeout(total=timeout_sec)
+        try:
+            async with self._session.request(
+                method,
+                url,
+                json=payload,
+                params=params,
+                headers=self.build_headers(),
+                timeout=timeout,
+            ) as resp:
+                if resp.status in (401, 403):
+                    raise BridgeAuthError(f"Unauthorized (HTTP {resp.status}) at {path}")
+
+                if resp.status == 204:
+                    return {"ok": True}
+
+                try:
+                    data: dict[str, Any] = await resp.json(content_type=None)
+                except Exception:
+                    text = await resp.text()
+                    data = {"ok": resp.status < 400, "details": text}
+
+                if resp.status >= 400:
+                    detail = data.get("details") or data.get("message") or f"HTTP {resp.status}"
+                    raise BridgeAPIError(str(detail))
+                return data
+        except (BridgeAuthError, BridgeAPIError):
+            raise
+        except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+            raise BridgeConnectionError(f"Failed connecting to {url}: {err}") from err
+
+    async def async_get_health(self) -> dict[str, Any]:
+        return await self._request("GET", "/health", timeout_sec=10)
+
+    async def async_get_status(self) -> dict[str, Any]:
+        return await self._request("GET", "/api/status", timeout_sec=10)
+
+    async def async_test_connection(self) -> dict[str, Any]:
+        """Verify reachability and authentication against /health and /api/status."""
+        await self.async_get_health()
+        return await self.async_get_status()
+
+    async def async_send_message(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("media_path"):
+            return await self._request("POST", "/api/send", payload=payload, timeout_sec=60)
+        return await self._request("POST", "/api/ha-send", payload=payload, timeout_sec=60)
+
+    async def async_send_poll(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._request("POST", "/api/poll", payload=payload, timeout_sec=30)
+
+    async def async_send_event(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._request("POST", "/api/event", payload=payload, timeout_sec=30)
+
+    async def async_send_location(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._request("POST", "/api/location", payload=payload, timeout_sec=30)
+
+    async def async_send_contact(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._request("POST", "/api/contact", payload=payload, timeout_sec=30)
+
+    async def async_send_broadcast(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._request("POST", "/api/broadcast", payload=payload, timeout_sec=60)
+
+    async def async_react(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._request("POST", "/api/react", payload=payload, timeout_sec=20)
+
+    async def async_edit_message(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._request("POST", "/api/edit", payload=payload, timeout_sec=20)
+
+    async def async_revoke_message(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._request("POST", "/api/revoke", payload=payload, timeout_sec=20)
+
+    async def async_get_groups(self, refresh: bool = False) -> dict[str, Any]:
+        params = {"refresh": "true"} if refresh else None
+        return await self._request("GET", "/api/groups", params=params, timeout_sec=30)
+
+    async def async_set_group_subject(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._request("POST", "/api/group/subject", payload=payload, timeout_sec=20)
+
+    async def async_set_group_picture(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._request("POST", "/api/group/picture", payload=payload, timeout_sec=30)
+
+    async def async_pair_phone(self, phone: str) -> dict[str, Any]:
+        return await self._request("POST", "/api/pair-phone", payload={"phone": phone}, timeout_sec=30)
+
+    async def async_reconnect(self) -> dict[str, Any]:
+        return await self._request("POST", "/api/reconnect", payload={}, timeout_sec=15)
+
+    async def async_ws_loop(
+        self,
+        on_event: Callable[[dict[str, Any]], Awaitable[None]],
+        on_connected: Callable[[], Awaitable[None]] | None = None,
+        on_disconnected: Callable[[str], Awaitable[None]] | None = None,
+        on_auth_error: Callable[[], Awaitable[None]] | None = None,
+        stop_event: asyncio.Event | None = None,
+    ) -> None:
+        """Maintain a persistent WebSocket connection with exponential backoff."""
+        backoff = 3
+        headers = self.build_headers()
+
+        while stop_event is None or not stop_event.is_set():
+            try:
+                async with self._session.ws_connect(
+                    self.ws_url,
+                    headers=headers,
+                    heartbeat=30,
+                ) as ws:
+                    backoff = 3
+                    if on_connected:
+                        await on_connected()
+
+                    async for msg in ws:
+                        if stop_event and stop_event.is_set():
+                            break
+                        if msg.type == aiohttp.WSMsgType.TEXT:
+                            try:
+                                payload = msg.json()
+                            except ValueError:
+                                continue
+                            await on_event(payload)
+                        elif msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
+                            break
+
+                if on_disconnected:
+                    await on_disconnected("WebSocket closed")
+            except aiohttp.WSServerHandshakeError as err:
+                if err.status in (401, 403):
+                    _LOGGER.warning("WebSocket auth rejected (%s)", err.status)
+                    if on_auth_error:
+                        await on_auth_error()
+                    backoff = 60
+                else:
+                    if on_disconnected:
+                        await on_disconnected(str(err))
+            except asyncio.CancelledError:
+                raise
+            except Exception as err:
+                if on_disconnected:
+                    await on_disconnected(str(err))
+
+            if stop_event and stop_event.is_set():
+                break
+            try:
+                if stop_event:
+                    await asyncio.wait_for(stop_event.wait(), timeout=backoff)
+                else:
+                    await asyncio.sleep(backoff)
+            except asyncio.TimeoutError:
+                pass
+            backoff = min(backoff * 2, 60)

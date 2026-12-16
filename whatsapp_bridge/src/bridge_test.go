@@ -284,4 +284,7 @@ func TestShouldProcessIncomingFilters(t *testing.T) {
 	if !shouldProcessIncoming(IncomingFilterMeta{Mode: "all", IsFromMe: true, IsGroup: true, DetectOwnMessages: true}) {
 		t.Fatalf("own group messages must pass when detect_own_messages is true")
 	}
+	if shouldProcessIncoming(IncomingFilterMeta{Mode: "all", IsBroadcast: true, SenderPhone: "59899111222"}) {
+		t.Fatalf("status@broadcast must be ignored")
+	}
 }

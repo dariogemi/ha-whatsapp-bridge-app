@@ -6,8 +6,15 @@ on:
     branches:
       - main
     paths:
-      - "whatsapp_bridge/**"
+      - "whatsapp_bridge/src/**"
+      - "whatsapp_bridge/Dockerfile"
+      - "whatsapp_bridge/config.yaml"
+      - "whatsapp_bridge/build.yaml"
       - ".github/workflows/builder.yaml"
+
+concurrency:
+  group: build-whatsapp-bridge
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -15,7 +22,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
@@ -23,12 +30,15 @@ jobs:
           - arch: aarch64
             platform: linux/arm64
             build_from: alpine:3.21
+            runner: ubuntu-24.04-arm
           - arch: amd64
             platform: linux/amd64
             build_from: alpine:3.21
+            runner: ubuntu-latest
           - arch: armv7
             platform: linux/arm/v7
             build_from: alpine:3.21
+            runner: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -39,7 +49,8 @@ jobs:
           VERSION=$(grep '^version:' whatsapp_bridge/config.yaml | head -n1 | sed -E 's/version:[[:space:]]*"?([^"]+)"?/\1/')
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
-      - name: Set up QEMU
+      - name: Set up QEMU (armv7 only)
+        if: matrix.arch == 'armv7'
         uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx

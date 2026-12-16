@@ -31,12 +31,16 @@ type IncomingFilterMeta struct {
 	IsFromMe          bool
 	IsGroup           bool
 	IsChannel         bool
+	IsBroadcast       bool
 	SenderPhone       string
 	ChatName          string
 	GroupID           string
 }
 
 func shouldProcessIncoming(meta IncomingFilterMeta) bool {
+	if meta.IsBroadcast {
+		return false
+	}
 	mode, ok := normalizeIncomingMode(meta.Mode)
 	if !ok || mode == "disabled" {
 		return false
@@ -335,6 +339,9 @@ func (m *BridgeManager) postWebhook(targetURL, secret, eventType string, payload
 
 func (m *BridgeManager) handleIncomingMessage(cli *whatsmeow.Client, evt *events.Message) {
 	if evt == nil || evt.Message == nil {
+		return
+	}
+	if evt.Info.Chat == types.StatusBroadcastJID || evt.Info.Chat.Server == types.BroadcastServer {
 		return
 	}
 

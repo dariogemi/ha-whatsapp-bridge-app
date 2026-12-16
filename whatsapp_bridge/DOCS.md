@@ -6,7 +6,8 @@
     Powered by native Go (<code>whatsmeow</code>) · ~30 MB RAM · Zero Chromium · Zero Cloud Fees
   </p>
   <p>
-    <img src="https://img.shields.io/badge/Version-1.1.1-gold.svg" alt="Version 1.1.1" />
+    <img src="https://img.shields.io/badge/Bridge-1.1.2-gold.svg" alt="Bridge 1.1.2" />
+    <img src="https://img.shields.io/badge/HACS%20Integration-1.2.0-34d399.svg" alt="HACS 1.2.0" />
     <img src="https://img.shields.io/badge/RAM-~30%20MB-34d399.svg" alt="~30 MB RAM" />
     <img src="https://img.shields.io/badge/Arch-aarch64%20%7C%20amd64%20%7C%20armv7-blue.svg" alt="Architectures" />
     <img src="https://img.shields.io/badge/Home%20Assistant-Ingress%20Ready-41BDF5.svg" alt="Ingress Ready" />
@@ -81,7 +82,19 @@ Switch to **Eventos & Logs** to watch live incoming messages, resolved poll vote
 
 ---
 
-## Ready-to-Use Home Assistant Recipes
+## Ready-to-Use Home Assistant Integration (HACS — Zero YAML)
+
+Install the companion **`whatsapp_studio`** custom integration via HACS to get native `whatsapp_studio.*` actions in the UI, `notify` entities per contact/group, live connectivity & counter sensors, diagnostic buttons, Repairs alerts, and native automation triggers without writing `rest_command` YAML:
+
+1. In Home Assistant, open **HACS → Integrations → ⋮ → Custom repositories**.
+2. Add `https://github.com/dariogemi/ha-whatsapp-bridge-app` with category **Integration**, download **WhatsApp Bridge Studio**, and restart Home Assistant.
+3. Go to **Settings → Devices & services → Add Integration → WhatsApp Bridge Studio**, keep `http://local-whatsapp-bridge:8765` (or enter your add-on Hostname / IP + optional `api_key`), and submit.
+
+Use **Configure** on the integration entry anytime to add saved contacts or groups as native `notify` entities, or call actions directly in Automations (`whatsapp_studio.send_message`, `whatsapp_studio.send_poll`, `whatsapp_studio.send_event`, `whatsapp_studio.send_broadcast`, `whatsapp_studio.react`, `whatsapp_studio.edit_message`, `whatsapp_studio.get_groups`, and more).
+
+---
+
+## Alternative: YAML `rest_command` Recipes
 
 First, add reusable `rest_command` entries in your Home Assistant `/config/configuration.yaml` (check your add-on's **Hostname** on the **Info** tab, e.g. `local-whatsapp-bridge` or `<slug>-whatsapp-bridge`):
 

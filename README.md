@@ -11,7 +11,8 @@
     </a>
   </p>
   <p>
-    <img src="https://img.shields.io/badge/Version-1.1.1-gold.svg" alt="Version 1.1.1" />
+    <img src="https://img.shields.io/badge/Bridge-1.1.2-gold.svg" alt="Bridge 1.1.2" />
+    <img src="https://img.shields.io/badge/HACS%20Integration-1.2.0-34d399.svg" alt="HACS 1.2.0" />
     <img src="https://img.shields.io/badge/RAM-~30%20MB-34d399.svg" alt="~30 MB RAM" />
     <img src="https://img.shields.io/badge/Arch-aarch64%20%7C%20amd64%20%7C%20armv7-blue.svg" alt="Architectures" />
     <img src="https://img.shields.io/badge/Go-whatsmeow-00ADD8.svg" alt="Go whatsmeow" />
@@ -69,6 +70,13 @@ Most self-hosted WhatsApp bridges run **WhatsApp Web inside headless Chromium / 
    https://github.com/dariogemi/ha-whatsapp-bridge-app
    ```
 3. Click **Add**, check for updates, install **WhatsApp Bridge Studio**, adjust options, and **Start**.
+
+### Step 2 — Native HACS Integration (Zero YAML, Recommended)
+
+1. Open **HACS → Integrations → ⋮ → Custom repositories**.
+2. Add `https://github.com/dariogemi/ha-whatsapp-bridge-app` (category: **Integration**), download **WhatsApp Bridge Studio**, and restart Home Assistant.
+3. Go to **Settings → Devices & services → Add Integration → WhatsApp Bridge Studio** and connect to `http://local-whatsapp-bridge:8765` (or your add-on Hostname / LAN IP + optional `api_key`).
+4. Enjoy UI-guided `whatsapp_studio.*` actions, per-chat `notify` entities, connectivity/counter sensors, Repairs alerts, and native device triggers (`message_received`, `poll_vote_received`, `reaction_received`).
 
 ---
 

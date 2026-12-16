@@ -1,0 +1,426 @@
+send_message:
+  name: Send Message
+  description: Send a text, photo, video, PDF, or voice note to a number, group, or channel.
+  fields:
+    config_entry_id:
+      name: Bridge Instance
+      required: false
+      selector:
+        config_entry:
+          integration: whatsapp_studio
+    recipient:
+      name: Recipient
+      description: Phone number, WhatsApp JID, or group ID.
+      example: "15550199999"
+      selector:
+        text:
+    group:
+      name: Group Name
+      description: Exact WhatsApp group name (alternative to recipient/group_id).
+      selector:
+        text:
+    group_id:
+      name: Group or Channel ID
+      description: Stable group/channel numeric ID or @g.us / @newsletter JID.
+      selector:
+        text:
+    message:
+      name: Message / Caption
+      selector:
+        text:
+          multiline: true
+    media_url:
+      name: Media URL
+      description: HTTP/HTTPS URL of image, video, audio, or PDF to attach.
+      selector:
+        text:
+    media_path:
+      name: Local Media Path
+      description: Allowlisted path inside /media, /share, or /config/www.
+      selector:
+        text:
+    filename:
+      name: Filename
+      selector:
+        text:
+    mentions:
+      name: Mentions
+      description: List of phone numbers to @mention inside a group.
+      selector:
+        object:
+    reply_to:
+      name: Reply To Message ID
+      selector:
+        text:
+    gif_playback:
+      name: Loop MP4 as GIF
+      default: false
+      selector:
+        boolean:
+    view_once:
+      name: View Once
+      default: false
+      selector:
+        boolean:
+    typing:
+      name: Simulate Typing
+      selector:
+        boolean:
+
+send_poll:
+  name: Send Poll
+  description: Send an interactive single or multi-choice WhatsApp poll with optional HA action_ids.
+  fields:
+    config_entry_id:
+      name: Bridge Instance
+      selector:
+        config_entry:
+          integration: whatsapp_studio
+    recipient:
+      name: Recipient
+      selector:
+        text:
+    group:
+      name: Group Name
+      selector:
+        text:
+    group_id:
+      name: Group ID
+      selector:
+        text:
+    question:
+      name: Question
+      required: true
+      selector:
+        text:
+    options:
+      name: Options (2–12)
+      required: true
+      selector:
+        object:
+    action_ids:
+      name: Action IDs
+      description: Optional action IDs mapped to mobile_app_notification_action on votes.
+      selector:
+        object:
+    allow_multiple_answers:
+      name: Allow Multiple Answers
+      default: false
+      selector:
+        boolean:
+
+send_event:
+  name: Send Calendar Event
+  description: Send an interactive WhatsApp calendar event.
+  fields:
+    config_entry_id:
+      name: Bridge Instance
+      selector:
+        config_entry:
+          integration: whatsapp_studio
+    recipient:
+      name: Recipient
+      selector:
+        text:
+    group:
+      name: Group Name
+      selector:
+        text:
+    group_id:
+      name: Group ID
+      selector:
+        text:
+    name:
+      name: Event Name
+      required: true
+      selector:
+        text:
+    start_time:
+      name: Start Time (ISO-8601)
+      required: true
+      example: "2026-12-20T18:00:00"
+      selector:
+        text:
+    end_time:
+      name: End Time (ISO-8601)
+      selector:
+        text:
+    location:
+      name: Location or Meeting Link
+      selector:
+        text:
+    description:
+      name: Description
+      selector:
+        text:
+          multiline: true
+    call_type:
+      name: Call Type
+      selector:
+        select:
+          options:
+            - video
+            - voice
+            - none
+
+send_location:
+  name: Send Location
+  description: Send a GPS location pin to a WhatsApp chat or group.
+  fields:
+    config_entry_id:
+      name: Bridge Instance
+      selector:
+        config_entry:
+          integration: whatsapp_studio
+    recipient:
+      name: Recipient
+      selector:
+        text:
+    group_id:
+      name: Group ID
+      selector:
+        text:
+    latitude:
+      name: Latitude
+      required: true
+      selector:
+        number:
+          min: -90
+          max: 90
+          step: any
+    longitude:
+      name: Longitude
+      required: true
+      selector:
+        number:
+          min: -180
+          max: 180
+          step: any
+    name:
+      name: Place Name
+      selector:
+        text:
+    address:
+      name: Address
+      selector:
+        text:
+
+send_contact:
+  name: Send Contact Card
+  description: Share a contact vCard in WhatsApp.
+  fields:
+    config_entry_id:
+      name: Bridge Instance
+      selector:
+        config_entry:
+          integration: whatsapp_studio
+    recipient:
+      name: Recipient
+      selector:
+        text:
+    group_id:
+      name: Group ID
+      selector:
+        text:
+    display_name:
+      name: Display Name
+      required: true
+      selector:
+        text:
+    phone:
+      name: Phone Number
+      selector:
+        text:
+    vcard:
+      name: Custom vCard
+      selector:
+        text:
+          multiline: true
+
+send_broadcast:
+  name: Send Broadcast
+  description: Queue a message or media broadcast across multiple numbers/groups with anti-ban jitter.
+  fields:
+    config_entry_id:
+      name: Bridge Instance
+      selector:
+        config_entry:
+          integration: whatsapp_studio
+    targets:
+      name: Targets
+      required: true
+      selector:
+        object:
+    message:
+      name: Message
+      selector:
+        text:
+          multiline: true
+    media_url:
+      name: Media URL
+      selector:
+        text:
+    sync:
+      name: Synchronous (up to 5 targets)
+      default: false
+      selector:
+        boolean:
+
+react:
+  name: React to Message
+  description: Add or clear an emoji reaction on an existing message.
+  fields:
+    config_entry_id:
+      name: Bridge Instance
+      selector:
+        config_entry:
+          integration: whatsapp_studio
+    recipient:
+      name: Recipient
+      selector:
+        text:
+    group_id:
+      name: Group ID
+      selector:
+        text:
+    message_id:
+      name: Target Message ID
+      required: true
+      selector:
+        text:
+    emoji:
+      name: Emoji (empty removes)
+      example: "👍"
+      selector:
+        text:
+
+edit_message:
+  name: Edit Sent Message
+  description: Edit the text of a previously sent message using its message_id.
+  fields:
+    config_entry_id:
+      name: Bridge Instance
+      selector:
+        config_entry:
+          integration: whatsapp_studio
+    recipient:
+      name: Recipient
+      selector:
+        text:
+    group_id:
+      name: Group ID
+      selector:
+        text:
+    message_id:
+      name: Message ID
+      required: true
+      selector:
+        text:
+    message:
+      name: New Message Text
+      required: true
+      selector:
+        text:
+          multiline: true
+
+revoke_message:
+  name: Revoke / Delete Message
+  description: Delete a sent message for everyone.
+  fields:
+    config_entry_id:
+      name: Bridge Instance
+      selector:
+        config_entry:
+          integration: whatsapp_studio
+    recipient:
+      name: Recipient
+      selector:
+        text:
+    group_id:
+      name: Group ID
+      selector:
+        text:
+    message_id:
+      name: Message ID
+      required: true
+      selector:
+        text:
+
+get_groups:
+  name: Get Groups & Channels
+  description: Retrieve joined WhatsApp groups and channels with IDs.
+  fields:
+    config_entry_id:
+      name: Bridge Instance
+      selector:
+        config_entry:
+          integration: whatsapp_studio
+    refresh:
+      name: Bypass Cache
+      default: false
+      selector:
+        boolean:
+
+set_group_subject:
+  name: Set Group Subject
+  description: Update a WhatsApp group's subject (requires group admin).
+  fields:
+    config_entry_id:
+      name: Bridge Instance
+      selector:
+        config_entry:
+          integration: whatsapp_studio
+    group:
+      name: Group Name
+      selector:
+        text:
+    group_id:
+      name: Group ID
+      selector:
+        text:
+    subject:
+      name: New Subject
+      required: true
+      selector:
+        text:
+
+set_group_picture:
+  name: Set Group Picture
+  description: Update a WhatsApp group's photo from URL or local path (requires admin).
+  fields:
+    config_entry_id:
+      name: Bridge Instance
+      selector:
+        config_entry:
+          integration: whatsapp_studio
+    group:
+      name: Group Name
+      selector:
+        text:
+    group_id:
+      name: Group ID
+      selector:
+        text:
+    media_url:
+      name: Image URL
+      selector:
+        text:
+    media_path:
+      name: Local Image Path
+      selector:
+        text:
+
+pair_phone:
+  name: Generate 8-Digit Pairing Code
+  description: Generate a link-with-phone-number pairing code for the given WhatsApp number.
+  fields:
+    config_entry_id:
+      name: Bridge Instance
+      selector:
+        config_entry:
+          integration: whatsapp_studio
+    phone:
+      name: Phone Number
+      required: true
+      selector:
+        text:

@@ -1,0 +1,108 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect WhatsApp Bridge Studio",
+        "description": "Enter the local URL of your WhatsApp Bridge Studio add-on or desktop gateway.",
+        "data": {
+          "name": "Instance Name",
+          "bridge_url": "Bridge URL",
+          "api_key": "API Key (optional)",
+          "map_poll_actions": "Fire mobile_app_notification_action on poll votes"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate WhatsApp Bridge Studio",
+        "description": "The bridge at {bridge_url} rejected the saved API key. Enter the current API key.",
+        "data": {
+          "api_key": "API Key"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot reach WhatsApp Bridge Studio at that URL.",
+      "invalid_auth": "Invalid or missing API key.",
+      "unknown": "Unexpected error communicating with the bridge."
+    },
+    "abort": {
+      "already_configured": "This WhatsApp Bridge Studio URL is already configured.",
+      "reauth_successful": "Re-authentication succeeded."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "WhatsApp Bridge Studio Options",
+        "menu_options": {
+          "add_target": "Add notify destination (contact or group)",
+          "remove_target": "Remove notify destination",
+          "settings": "General settings"
+        }
+      },
+      "add_target": {
+        "title": "Add Notify Target",
+        "description": "Creates a native Home Assistant notify entity for this chat or group.",
+        "data": {
+          "name": "Target Name (e.g. Family)",
+          "target_type": "Destination Type",
+          "destination": "Phone number, group name, or group ID"
+        }
+      },
+      "remove_target": {
+        "title": "Remove Notify Target",
+        "data": {
+          "target_index": "Target to remove"
+        }
+      },
+      "settings": {
+        "title": "General Settings",
+        "data": {
+          "map_poll_actions": "Map poll option action_ids to mobile_app_notification_action events"
+        }
+      }
+    },
+    "error": {
+      "invalid_target": "Provide both a name and a destination."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "whatsapp_connected": { "name": "WhatsApp Connected" },
+      "bridge_reachable": { "name": "Bridge Reachable" },
+      "qr_pending": { "name": "QR Pairing Pending" }
+    },
+    "sensor": {
+      "connection_state": { "name": "Connection State" },
+      "linked_account": { "name": "Linked Account" },
+      "messages_sent": { "name": "Messages Sent" },
+      "messages_received": { "name": "Messages Received" },
+      "messages_failed": { "name": "Messages Failed" }
+    },
+    "button": {
+      "reconnect": { "name": "Reconnect WhatsApp" },
+      "refresh_groups": { "name": "Refresh Groups" },
+      "diagnostic_test": { "name": "Diagnostic Self-Test" }
+    }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "message_received": "WhatsApp message received",
+      "poll_vote_received": "WhatsApp poll vote received",
+      "reaction_received": "WhatsApp emoji reaction received"
+    }
+  },
+  "issues": {
+    "auth_failed": {
+      "title": "Authentication failed for {name}",
+      "description": "WhatsApp Bridge Studio rejected the configured API key. Complete the re-authentication flow under Settings → Devices & services."
+    },
+    "session_unlinked": {
+      "title": "WhatsApp session unlinked ({name})",
+      "description": "Your WhatsApp device was logged out. Open the WhatsApp Bridge Studio Ingress panel or check your Notifications for the QR code to re-link."
+    },
+    "bridge_unreachable": {
+      "title": "Cannot reach {name}",
+      "description": "Home Assistant could not reach {url}. Ensure the WhatsApp Bridge Studio app/gateway is running."
+    }
+  }
+}

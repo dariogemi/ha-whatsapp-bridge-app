@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.0 (HACS Native Integration) + 1.1.2 (Bridge)
+- **Integración nativa HACS (`custom_components/whatsapp_studio`):** instalación cero-YAML con Config Flow, Reauth Flow, cliente WebSocket en tiempo real (`/api/ws`), entidades `notify` configurables por contacto/grupo, 13 acciones `whatsapp_studio.*` con selectores UI (`send_message`, `send_poll`, `send_event`, `send_location`, `send_contact`, `send_broadcast`, `react`, `edit_message`, `revoke_message`, `get_groups`, `set_group_subject`, `set_group_picture`, `pair_phone`), sensores de estado/contadores, botones de reconexión/diagnóstico, Device Triggers y alertas automáticas en *HA Repairs*.
+- **Bridge `1.1.2`:** ignora Estados/Historias (`status@broadcast`) en `inbound.go`, limpia el ruido `[Database WARN]` cuando `log_level` no está en `debug`, y pasa el build `aarch64` de GitHub Actions a runner ARM nativo (`ubuntu-24.04-arm`).
+
 ## 1.1.1
 - **Fix esquema Home Assistant Supervisor:** cambiado `webhook_url` de `"url?"` a `"str?"` en `config.yaml` (con validación HTTP/HTTPS en Go) para evitar el error `expected a URL` cuando `webhook_url` queda vacío `""`.
 

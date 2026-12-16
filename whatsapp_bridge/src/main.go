@@ -138,7 +138,11 @@ func (m *BridgeManager) InitAndConnect() error {
 	if waLevel != "DEBUG" && waLevel != "INFO" && waLevel != "WARN" && waLevel != "ERROR" {
 		waLevel = "INFO"
 	}
-	dbLog := waLog.Stdout("Database", waLevel, true)
+	dbLevel := "ERROR"
+	if waLevel == "DEBUG" {
+		dbLevel = "DEBUG"
+	}
+	dbLog := waLog.Stdout("Database", dbLevel, true)
 	container, err := sqlstore.New(context.Background(), "sqlite3", fmt.Sprintf("file:%s?_foreign_keys=on&_busy_timeout=5000", dbPath), dbLog)
 	if err != nil {
 		return fmt.Errorf("open sqlstore: %w", err)
