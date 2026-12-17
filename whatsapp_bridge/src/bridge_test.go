@@ -643,14 +643,83 @@ func TestChatListsPinnedAndArchivedMetaStoreAndAPI(t *testing.T) {
 		t.Fatalf("expected unarchived archJID (ts=300) first after unpinning dmJID, got %+v", afterChats)
 	}
 
-	// Verify millisecond normalization and strictly newest-first ordering
+	// Verify millisecond normalization, ghost contact filtering, and strictly newest-first ordering
 	if normalizeUnixSeconds(1700000000123) != 1700000000 {
 		t.Fatalf("expected ms timestamp normalized to seconds")
 	}
 	zeroJID := "15550193333@s.whatsapp.net"
-	_ = ms.UpsertChatMeta(StoredChat{AccountID: "default", ChatJID: zeroJID, Name: "No Messages Yet", LastTS: 0})
+	_ = ms.UpsertChatMeta(StoredChat{AccountID: "default", ChatJID: zeroJID, Name: "Ghost Empty Contact", LastTS: 0})
 	ordered, _ := ms.ListChats("default", 10)
-	if len(ordered) != 4 || ordered[0].LastTS != 300 || ordered[1].LastTS != 200 || ordered[2].LastTS != 100 || ordered[3].LastTS != 0 {
-		t.Fatalf("expected strict newest-first order (300,200,100,0), got %+v", ordered)
+	if len(ordered) != 3 || ordered[0].LastTS != 300 || ordered[1].LastTS != 200 || ordered[2].LastTS != 100 {
+		t.Fatalf("expected empty ghost contact excluded and strict newest-first order (300,200,100), got %+v", ordered)
+	}
+
+	// Reopening MetaStore cleans up empty ghost contacts and preserves real activity
+	_ = ms.Close()
+	ms, err = OpenMetaStore(filepath.Join(storeDir, "bridge_meta.db"))
+	if err != nil {
+		t.Fatalf("reopen OpenMetaStore failed: %v", err)
+	}
+	defer ms.Close()
+	if ms.CountArchivedChats("default") != 0 {
+		t.Fatalf("expected 0 archived chats after unarchive")
+	}
+	_ = ms.UpsertChatMeta(StoredChat{AccountID: "default", ChatJID: "15550194444@s.whatsapp.net", Name: "Pending Note", LastMessage: "Draft", LastTS: 0})
+	orderedWithNote, _ := ms.ListChats("default", 10)
+	if len(orderedWithNote) != 4 || orderedWithNote[3].LastTS != 0 {
+		t.Fatalf("expected non-empty LastTS=0 row sorted last after (300,200,100), got %+v", orderedWithNote)
+	}
+}
+
+func TestResolveTargetGroupNameInRecipientAndContactsSeparation(t *testing.T) {
+	storeDir := t.TempDir()
+	ms, err := OpenMetaStore(filepath.Join(storeDir, "bridge_meta.db"))
+	if err != nil {
+		t.Fatalf("OpenMetaStore failed: %v", err)
+	}
+	defer ms.Close()
+
+	cfg := defaultConfig()
+	mgr := NewBridgeManager(cfg, "", false, storeDir, ms)
+	defer mgr.Close()
+
+	mgr.mu.Lock()
+	mgr.groupsCache = []ChatSummary{
+		{ID: "120363012345678901", JID: "120363012345678901@g.us", Name: "Hogar", Type: "group"},
+	}
+	mgr.groupsFetchedAt = time.Now()
+	mgr.mu.Unlock()
+
+	jid, targetStr, err := mgr.ResolveTarget(context.Background(), "hogar", "", "", "")
+	if err != nil {
+		t.Fatalf("expected group name inside recipient to resolve, got err: %v", err)
+	}
+	if jid.String() != "120363012345678901@g.us" || targetStr != "120363012345678901@g.us" {
+		t.Fatalf("unexpected resolved JID=%s target=%s", jid.String(), targetStr)
+	}
+
+	if _, _, err := mgr.ResolveTarget(context.Background(), "NonExistentGroup", "", "", ""); err == nil {
+		t.Fatalf("expected error for unknown group name in recipient")
+	}
+
+	// /api/chats must keep empty cached groups out of `chats` and expose them under `contacts`
+	w := httptest.NewRecorder()
+	mgr.buildMux().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/chats", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 from /api/chats, got %d", w.Code)
+	}
+	var resp struct {
+		OK       bool         `json:"ok"`
+		Chats    []StoredChat `json:"chats"`
+		Contacts []StoredChat `json:"contacts"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("invalid json: %v", err)
+	}
+	if len(resp.Chats) != 0 {
+		t.Fatalf("expected 0 active chats in timeline, got %+v", resp.Chats)
+	}
+	if len(resp.Contacts) != 1 || resp.Contacts[0].ChatJID != "120363012345678901@g.us" {
+		t.Fatalf("expected cached group in contacts directory, got %+v", resp.Contacts)
 	}
 }

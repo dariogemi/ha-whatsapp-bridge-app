@@ -218,6 +218,7 @@ func (m *BridgeManager) attachFreshClient() error {
 	if client == nil {
 		return fmt.Errorf("failed to create whatsmeow client")
 	}
+	client.EmitAppStateEventsOnFullSync = true
 
 	client.AddEventHandler(func(evt interface{}) {
 		switch v := evt.(type) {

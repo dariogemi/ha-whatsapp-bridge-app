@@ -186,7 +186,10 @@ PAIR_PHONE_SCHEMA = vol.Schema(
 
 
 def _resolve_coordinator(hass: HomeAssistant, entry_id: str | None) -> WhatsAppStudioCoordinator:
-    entries: dict[str, WhatsAppStudioCoordinator] = hass.data.get(DOMAIN, {})
+    raw = hass.data.get(DOMAIN, {})
+    entries: dict[str, WhatsAppStudioCoordinator] = {
+        k: v for k, v in raw.items() if isinstance(v, WhatsAppStudioCoordinator)
+    }
     if not entries:
         raise ServiceValidationError("No WhatsApp Bridge Studio integration is configured.")
     if entry_id:

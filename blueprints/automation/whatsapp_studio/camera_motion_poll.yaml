@@ -17,13 +17,13 @@ blueprint:
         entity:
           domain: camera
     recipient:
-      name: WhatsApp Recipient or Group ID
-      description: International number (no +) or group JID.
+      name: WhatsApp Recipient, Group Name, or Group ID
+      description: International number (no +), exact WhatsApp group name (e.g. Hogar), or JID.
       selector:
         text:
     ha_base_url:
       name: Home Assistant Local URL
-      default: "http://homeassistant.local:8123"
+      default: "http://homeassistant:8123"
       selector:
         text:
     question:

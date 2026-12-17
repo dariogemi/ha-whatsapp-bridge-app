@@ -313,7 +313,7 @@ func (m *BridgeManager) handleContactEvent(cli *whatsmeow.Client, evt *events.Co
 	if name == "" {
 		return
 	}
-	createIfMissing := jid.Server == types.DefaultUserServer
+	createIfMissing := false
 	_ = m.meta.UpdateChatName(m.AccountID(), jid.String(), name, createIfMissing)
 	if !evt.FromFullSync {
 		m.broadcastChatsSynced("contact")
@@ -372,7 +372,7 @@ func (m *BridgeManager) SyncAppStateAndContacts(ctx context.Context, fullSync bo
 			break
 		}
 		if err := cli.FetchAppState(ctx, p, fullSync, false); err != nil {
-			m.logs.Add("debug", fmt.Sprintf("[%s] FetchAppState(%s) warning: %v", m.AccountID(), p, err))
+			m.logs.Add("warn", fmt.Sprintf("[%s] FetchAppState(%s) warning: %v", m.AccountID(), p, err))
 		}
 	}
 
@@ -393,7 +393,7 @@ func (m *BridgeManager) SyncAppStateAndContacts(ctx context.Context, fullSync bo
 				}
 				name := firstNonEmpty(info.FullName, info.FirstName, info.BusinessName, info.PushName)
 				if name != "" {
-					_ = m.meta.UpdateChatName(m.AccountID(), jid.String(), name, true)
+					_ = m.meta.UpdateChatName(m.AccountID(), jid.String(), name, false)
 				}
 			}
 		}
@@ -415,6 +415,10 @@ func (m *BridgeManager) autoSyncOnConnect() {
 	defer cancel()
 	chatsCnt, listsCnt, err := m.SyncAppStateAndContacts(ctx, fullSync)
 	if err == nil {
-		m.logs.Add("info", fmt.Sprintf("[%s] AppState & Contacts synced (chats=%d, lists=%d, full=%v)", m.AccountID(), chatsCnt, listsCnt, fullSync))
+		archivedCount := 0
+		if m.meta != nil {
+			archivedCount = m.meta.CountArchivedChats(m.AccountID())
+		}
+		m.logs.Add("info", fmt.Sprintf("[%s] AppState & Contacts synced (chats=%d, lists=%d, archived=%d, full=%v)", m.AccountID(), chatsCnt, listsCnt, archivedCount, fullSync))
 	}
 }

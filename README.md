@@ -42,7 +42,7 @@ This repository (`dariogemi/ha-whatsapp-bridge-app`) includes **both** component
 
 ---
 
-## Full-Screen WhatsApp Web Inside Home Assistant (`v2.3.1`)
+## Full-Screen WhatsApp Web Inside Home Assistant (`v2.3.2`)
 
 Turn any Home Assistant view — or open the **💬 Chats** tab built directly into the App's sidebar Ingress panel — into a live **WhatsApp Web** interface (`custom:whatsapp-studio-chat-card` bundled with the HACS/Marketplace integration, or standalone inside the App):
 
@@ -51,7 +51,7 @@ Turn any Home Assistant view — or open the **💬 Chats** tab built directly i
 </div>
 
 - **Pixel-Fitted Viewport:** Expands seamlessly below Home Assistant's top bar and right of the sidebar (adapts live to sidebar collapse, mobile drawers, and Dashboard Edit Mode).
-- **1:1 Chats, WhatsApp Lists, Pinned & Archived Parity:** Syncs individual contacts, recent message history, custom WhatsApp Lists/Favorites chips, `📌` pinned ordering, and an **📥 Archived** folder (archived chats stay neatly hidden from main views, plus 1-click Pin/Archive & `🔄` Sync).
+- **1:1 Chats, WhatsApp Lists, Pinned & Archived Parity:** Syncs active conversations in strict newest-first chronological order, custom WhatsApp Lists/Favorites chips, `📌` pinned ordering, an **📥 Archived** folder (keeping archived chats hidden from main views), plus instant **Contacts & Groups** search to start new chats, clear sync/refresh status toasts, and 1-click Pin/Archive & `🔄` Sync.
 - **Multi-Account Switcher & Live Sync:** Switch WhatsApp numbers in the header, inspect camera snapshots inline, play Ogg voice notes, record microphone replies right from the browser, react with emojis, and launch interactive polls — all proxied securely over Home Assistant WebSocket (works remotely via Nabu Casa without exposing your bridge API key).
 
 ---
@@ -94,7 +94,7 @@ Most WhatsApp gateways for Home Assistant wrap **headless Chromium** or heavy **
 | [**Full-Screen WhatsApp Card**](docs/WHATSAPP_DASHBOARD.md) | 1-step `type: panel` View YAML, card options, dark/light/auto themes, troubleshooting |
 | [**Automation Examples**](docs/EXAMPLES.md) | Disappearing camera alerts, multi-recipient alerts, interactive polls, Assist, `!wa-*` admin commands |
 | [**Docker Standalone Guide**](docs/DOCKER_STANDALONE.md) | [`docker-compose.yml`](docker-compose.yml) & full `WA_*` environment variable reference for HA Container/Core |
-| [**Add-on Docs & Changelog**](whatsapp_bridge/CHANGELOG.md) | Release history (`v2.3.1`) and Supervisor add-on details |
+| [**Add-on Docs & Changelog**](whatsapp_bridge/CHANGELOG.md) | Release history (`v2.3.2`) and Supervisor add-on details |
 
 ---
 
@@ -168,7 +168,7 @@ Import any ready-to-use automation directly into Home Assistant:
 ---
 
 <details>
-<summary><strong>Advanced: REST API & Legacy <code>rest_command</code> YAML Reference (v2.3.1)</strong></summary>
+<summary><strong>Advanced: REST API & Legacy <code>rest_command</code> YAML Reference (v2.3.2)</strong></summary>
 
 > Interactive OpenAPI 3.0.3 schema available live at `GET /api/openapi.json` and inside the **Configuración & API** tab.
 

@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode"
 
 	"go.mau.fi/whatsmeow/types"
 )
@@ -146,6 +147,15 @@ func (m *BridgeManager) lookupGroupByName(ctx context.Context, name string) (typ
 	return types.JID{}, "", false
 }
 
+func containsLetter(s string) bool {
+	for _, r := range s {
+		if unicode.IsLetter(r) {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *BridgeManager) ResolveTarget(ctx context.Context, recipient, number, group, groupID string) (types.JID, string, error) {
 	m.mu.RLock()
 	cc := m.cfg.DefaultCountryCode
@@ -210,6 +220,13 @@ func (m *BridgeManager) ResolveTarget(ctx context.Context, recipient, number, gr
 			return types.JID{}, "", fmt.Errorf("invalid JID: %w", err)
 		}
 		return jid, jid.String(), nil
+	}
+
+	if containsLetter(raw) {
+		if jid, _, ok := m.lookupGroupByName(ctx, raw); ok {
+			return jid, jid.String(), nil
+		}
+		return types.JID{}, "", fmt.Errorf("group %q not found", raw)
 	}
 
 	digits := sanitizeRecipient(raw, cc)

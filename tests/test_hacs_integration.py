@@ -94,7 +94,7 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertTrue(data["config_flow"])
         self.assertEqual(data["requirements"], [])
         self.assertEqual(data["iot_class"], "local_push")
-        self.assertEqual(data["version"], "2.3.1")
+        self.assertEqual(data["version"], "2.3.2")
         self.assertIn("messaging_notifications.chat_apps", data.get("categories", []))
         self.assertEqual(data.get("dependencies"), ["frontend", "http", "websocket_api"])
 
@@ -287,7 +287,7 @@ class TestClientAPIAndAssistBridge(unittest.TestCase):
         # Provide minimal coordinator stub before importing services.py
         if "whatsapp_studio.coordinator" not in sys.modules:
             fake_coord = types.ModuleType("whatsapp_studio.coordinator")
-            fake_coord.WhatsAppStudioCoordinator = object
+            fake_coord.WhatsAppStudioCoordinator = type("WhatsAppStudioCoordinator", (), {})
             sys.modules["whatsapp_studio.coordinator"] = fake_coord
 
         cls.services = _load_module("whatsapp_studio.services", COMP_DIR / "services.py")
@@ -498,6 +498,23 @@ class TestClientAPIAndAssistBridge(unittest.TestCase):
         self.assertTrue(self.device_trigger.matches_config_entry({"config_entry_id": "entry_work"}, {"entry_work"}))
         self.assertFalse(self.device_trigger.matches_config_entry({"config_entry_id": "entry_home"}, {"entry_work"}))
         self.assertTrue(self.device_trigger.matches_config_entry({"config_entry_id": "entry_home"}, set()))
+
+    def test_resolve_coordinator_ignores_non_coordinator_flags(self) -> None:
+        CoordCls = sys.modules["whatsapp_studio.coordinator"].WhatsAppStudioCoordinator
+        fake_coord = CoordCls()
+        fake_hass = types.SimpleNamespace(
+            data={
+                "whatsapp_studio": {
+                    "_frontend_registered": True,
+                    "_ws_registered": True,
+                    "entry_1": fake_coord,
+                }
+            }
+        )
+        resolved = self.services._resolve_coordinator(fake_hass, None)
+        self.assertIs(resolved, fake_coord)
+        with self.assertRaises(Exception):
+            self.services._resolve_coordinator(fake_hass, "_frontend_registered")
 
 
 if __name__ == "__main__":

@@ -107,6 +107,7 @@ async def ws_list_chats(
                 "chats": res.get("chats", []),
                 "lists": res.get("lists", []),
                 "archived_count": res.get("archived_count", 0),
+                "contacts": res.get("contacts", []),
             },
         )
     except BridgeAPIError as err:

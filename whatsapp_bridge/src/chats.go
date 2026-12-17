@@ -104,28 +104,25 @@ func (m *BridgeManager) handleChats(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Merge individual 1:1 WhatsApp contacts that do not have messages stored yet
-	var extraDirect []StoredChat
+	// Build separate contacts & groups directory for search without cluttering main chats timeline
+	contacts := make([]StoredChat, 0)
 	for jidStr, cname := range contactNames {
 		if seen[jidStr] {
 			continue
 		}
 		seen[jidStr] = true
-		extraDirect = append(extraDirect, StoredChat{
+		contacts = append(contacts, StoredChat{
 			AccountID: m.AccountID(),
 			ChatJID:   jidStr,
 			Name:      cname,
 		})
 	}
-	chats = append(chats, extraDirect...)
-
-	// Merge cached groups/channels that have no stored messages yet
 	for _, g := range cachedGroups {
 		if seen[g.JID] {
 			continue
 		}
 		seen[g.JID] = true
-		chats = append(chats, StoredChat{
+		contacts = append(contacts, StoredChat{
 			AccountID:   m.AccountID(),
 			ChatJID:     g.JID,
 			Name:        g.Name,
@@ -133,6 +130,17 @@ func (m *BridgeManager) handleChats(w http.ResponseWriter, r *http.Request) {
 			IsChannel:   g.Type == "channel",
 			LastMessage: g.Topic,
 		})
+	}
+	sort.SliceStable(contacts, func(i, j int) bool {
+		ni := strings.ToLower(strings.TrimSpace(contacts[i].Name))
+		nj := strings.ToLower(strings.TrimSpace(contacts[j].Name))
+		if ni != nj {
+			return ni < nj
+		}
+		return contacts[i].ChatJID < contacts[j].ChatJID
+	})
+	if len(contacts) > 500 {
+		contacts = contacts[:500]
 	}
 
 	sort.SliceStable(chats, func(i, j int) bool {
@@ -160,6 +168,7 @@ func (m *BridgeManager) handleChats(w http.ResponseWriter, r *http.Request) {
 		"ok":             true,
 		"account_id":     m.AccountID(),
 		"chats":          chats,
+		"contacts":       contacts,
 		"lists":          lists,
 		"archived_count": archivedCount,
 	})
@@ -187,11 +196,16 @@ func (m *BridgeManager) handleChatsSync(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusBadGateway, map[string]interface{}{"ok": false, "details": err.Error()})
 		return
 	}
+	archivedCnt := 0
+	if m.meta != nil {
+		archivedCnt = m.meta.CountArchivedChats(m.AccountID())
+	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"ok":          true,
-		"account_id":  m.AccountID(),
-		"chats_count": chatsCnt,
-		"lists_count": listsCnt,
+		"ok":             true,
+		"account_id":     m.AccountID(),
+		"chats_count":    chatsCnt,
+		"lists_count":    listsCnt,
+		"archived_count": archivedCnt,
 	})
 }
 

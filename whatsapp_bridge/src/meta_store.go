@@ -192,6 +192,7 @@ func OpenMetaStore(dbPath string) (*MetaStore, error) {
 		`ALTER TABLE chats ADD COLUMN marked_unread INTEGER NOT NULL DEFAULT 0`,
 		`UPDATE chats SET last_ts = last_ts / 1000 WHERE last_ts > 1000000000000`,
 		`UPDATE chats SET pinned_at = pinned_at / 1000 WHERE pinned_at > 1000000000000`,
+		`DELETE FROM chats WHERE last_ts = 0 AND last_message = '' AND pinned = 0 AND archived = 0 AND unread_count = 0 AND marked_unread = 0 AND is_group = 0 AND is_channel = 0 AND NOT EXISTS (SELECT 1 FROM chat_list_members clm WHERE clm.account_id = chats.account_id AND clm.chat_jid = chats.chat_jid)`,
 	}
 	for _, ddl := range migrations {
 		_, _ = db.Exec(ddl)
@@ -849,6 +850,21 @@ func (s *MetaStore) ListChatLists(accountID string) ([]StoredChatList, error) {
 	return out, nil
 }
 
+func (s *MetaStore) CountArchivedChats(accountID string) int {
+	if s == nil || s.db == nil {
+		return 0
+	}
+	accID := normalizeAccountID(accountID)
+	var count int
+	if err := s.db.QueryRow(
+		`SELECT COUNT(1) FROM chats WHERE account_id = ? AND archived = 1`,
+		accID,
+	).Scan(&count); err != nil {
+		return 0
+	}
+	return count
+}
+
 func (s *MetaStore) ListChats(accountID string, limit int) ([]StoredChat, error) {
 	if s == nil || s.db == nil {
 		return []StoredChat{}, nil
@@ -861,10 +877,22 @@ func (s *MetaStore) ListChats(accountID string, limit int) ([]StoredChat, error)
 		`SELECT account_id, chat_jid, name, is_group, is_channel, last_message,
 		        last_message_type, last_from_me, last_ts, unread_count,
 		        archived, pinned, pinned_at, mute_end_time, marked_unread
-		 FROM chats WHERE account_id = ?
+		 FROM chats
+		 WHERE account_id = ?
+		   AND (
+		     last_ts > 0
+		     OR last_message != ''
+		     OR pinned = 1
+		     OR archived = 1
+		     OR unread_count > 0
+		     OR marked_unread = 1
+		     OR is_group = 1
+		     OR is_channel = 1
+		     OR EXISTS (SELECT 1 FROM chat_list_members clm WHERE clm.account_id = ? AND clm.chat_jid = chats.chat_jid)
+		   )
 		 ORDER BY pinned DESC, last_ts DESC, pinned_at DESC, LOWER(name) ASC
 		 LIMIT ?`,
-		accID, limit,
+		accID, accID, limit,
 	)
 	if err != nil {
 		return nil, err

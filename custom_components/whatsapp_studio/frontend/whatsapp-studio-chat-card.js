@@ -1,6 +1,6 @@
-/* WhatsApp Bridge Studio — Full-Screen WhatsApp Web Dashboard Card (v2.3.1) */
+/* WhatsApp Bridge Studio — Full-Screen WhatsApp Web Dashboard Card (v2.3.2) */
 (() => {
-  const CARD_VERSION = "2.3.1";
+  const CARD_VERSION = "2.3.2";
 
   const AVATAR_PALETTE = [
     "#00a884",
@@ -186,10 +186,13 @@
       this._instances = [];
       this._selectedEntryId = "";
       this._chats = [];
+      this._contacts = [];
       this._lists = [];
       this._archivedCount = 0;
       this._showArchived = false;
       this._syncingChats = false;
+      this._statusMsg = "";
+      this._statusTimer = null;
       this._selectedChatJid = "";
       this._messages = [];
       this._search = "";
@@ -494,6 +497,7 @@
         if (this._selectedEntryId) payload.entry_id = this._selectedEntryId;
         const res = await this._callWS(payload);
         this._chats = res?.chats || [];
+        this._contacts = res?.contacts || [];
         this._lists = res?.lists || [];
         this._archivedCount = Number(res?.archived_count || 0);
         this._errorMsg = "";
@@ -507,6 +511,31 @@
       }
     }
 
+    _showToast(msg, ms = 3500) {
+      this._statusMsg = msg || "";
+      if (this._statusTimer) {
+        clearTimeout(this._statusTimer);
+        this._statusTimer = null;
+      }
+      this._renderHeaderControls();
+      if (msg && ms > 0) {
+        this._statusTimer = setTimeout(() => {
+          this._statusMsg = "";
+          this._statusTimer = null;
+          this._renderHeaderControls();
+        }, ms);
+      }
+    }
+
+    async _refreshChats() {
+      await this._loadInstancesAndChats();
+      if (!this._errorMsg) {
+        this._showToast(
+          `Refreshed · ${this._chats.length} chats · ${this._lists.length} lists · ${this._archivedCount} archived`
+        );
+      }
+    }
+
     async _syncChats() {
       if (this._syncingChats) return;
       this._syncingChats = true;
@@ -514,8 +543,12 @@
       try {
         const payload = { type: "whatsapp_studio/sync_chats", full_sync: true };
         if (this._selectedEntryId) payload.entry_id = this._selectedEntryId;
-        await this._callWS(payload);
+        const syncRes = await this._callWS(payload);
         await this._loadChats(true);
+        const cCnt = syncRes?.chats_count ?? this._chats.length;
+        const lCnt = syncRes?.lists_count ?? this._lists.length;
+        const aCnt = syncRes?.archived_count ?? this._archivedCount;
+        this._showToast(`Synced ${cCnt} chats · ${lCnt} lists · ${aCnt} archived`);
       } catch (err) {
         this._errorMsg = err?.message || String(err);
       } finally {
@@ -991,6 +1024,12 @@
             text-align: center; padding: 28px; color: var(--wa-muted); gap: 10px;
           }
           .error-strip { padding: 6px 12px; background: rgba(239, 68, 68, 0.16); color: #fca5a5; font-size: 12px; }
+          .status-strip { padding: 6px 12px; background: rgba(0, 168, 132, 0.16); color: #6ee7b7; font-size: 12px; border-bottom: 1px solid rgba(0, 168, 132, 0.25); }
+          .chat-sec-hdr {
+            padding: 8px 14px 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em;
+            text-transform: uppercase; color: var(--wa-accent); background: rgba(0, 168, 132, 0.06);
+            border-top: 1px solid var(--wa-border); border-bottom: 1px solid var(--wa-border);
+          }
           .modal-bg {
             position: absolute; inset: 0; background: rgba(0,0,0,.6); z-index: 20;
             display: flex; align-items: center; justify-content: center; padding: 16px;
@@ -1026,6 +1065,7 @@
             <aside class="wa-sidebar">
               <div class="wa-hdr" id="sidebarHdr"></div>
               <div id="errorStrip" class="error-strip" style="display:none"></div>
+              <div id="statusStrip" class="status-strip" style="display:none"></div>
               <div class="search-wrap">
                 <input id="searchInput" class="search-box" type="text" placeholder="Search or start new chat..." />
                 <div class="filter-row" id="filterRow"></div>
@@ -1127,6 +1167,15 @@
           errEl.style.display = "none";
         }
       }
+      const statusEl = this.shadowRoot?.querySelector("#statusStrip");
+      if (statusEl) {
+        if (this._statusMsg) {
+          statusEl.textContent = this._statusMsg;
+          statusEl.style.display = "block";
+        } else {
+          statusEl.style.display = "none";
+        }
+      }
       if (!hdr) return;
       const cur = this._instances.find((i) => i.entry_id === this._selectedEntryId) || this._instances[0];
       const online = Boolean(cur?.connected);
@@ -1148,7 +1197,7 @@
         </div>
         <div class="hdr-actions">
           <button class="icon-btn" id="btnNewChat" title="New chat by phone">➕</button>
-          <button class="icon-btn" id="btnSyncChats" title="Sync WhatsApp chats, lists &amp; contacts">${this._syncingChats ? "⏳" : "🔄"}</button>
+          <button class="icon-btn" id="btnSyncChats" title="Sync WhatsApp chats, lists &amp; contacts" ${this._syncingChats ? "disabled" : ""}>${this._syncingChats ? "⏳" : "🔄"}</button>
           <button class="icon-btn" id="btnRefreshChats" title="Refresh">↻</button>
           <button class="icon-btn" id="btnTheme" title="Toggle Dark/Light">${this._resolveThemeMode() === "dark" ? "☀️" : "🌙"}</button>
           <button class="icon-btn" id="btnFullscreen" title="Toggle Full-Screen">⛶</button>
@@ -1168,7 +1217,7 @@
         this._renderModal();
       });
       hdr.querySelector("#btnSyncChats").addEventListener("click", () => this._syncChats());
-      hdr.querySelector("#btnRefreshChats").addEventListener("click", () => this._loadInstancesAndChats());
+      hdr.querySelector("#btnRefreshChats").addEventListener("click", () => this._refreshChats());
       hdr.querySelector("#btnTheme").addEventListener("click", () => {
         this._config.theme = this._resolveThemeMode() === "dark" ? "whatsapp_light" : "whatsapp_dark";
         this._applyTheme();
@@ -1258,7 +1307,22 @@
             ? `<div class="archive-banner" id="btnToggleArchiveView"><span>📥 Archived</span><span class="archive-count">${archivedTotal}</span></div>`
             : "");
 
-      if (items.length === 0) {
+      let contactMatches = [];
+      if (q && !this._showArchived && Array.isArray(this._contacts)) {
+        const seenJids = new Set(items.map((c) => c.chat_jid));
+        contactMatches = this._contacts
+          .filter((c) => {
+            if (!c || !c.chat_jid || seenJids.has(c.chat_jid)) return false;
+            return (
+              displayChatTitle(c).toLowerCase().includes(q) ||
+              String(c.chat_jid || "").toLowerCase().includes(q) ||
+              String(c.last_message || "").toLowerCase().includes(q)
+            );
+          })
+          .slice(0, 40);
+      }
+
+      if (items.length === 0 && contactMatches.length === 0) {
         el.innerHTML = `${bannerHtml}<div class="empty-state">${this._showArchived ? "No archived chats." : "No matching chats.<br/>Click <b>🔄</b> to sync WhatsApp contacts &amp; lists, or <b>➕</b> to message a number."}</div>`;
         el.querySelector("#btnToggleArchiveView")?.addEventListener("click", () => {
           this._showArchived = !this._showArchived;
@@ -1268,37 +1332,40 @@
       }
 
       const nowSec = Math.floor(Date.now() / 1000);
-      const rowsHtml = items
-        .map((c) => {
-          const title = displayChatTitle(c);
-          const bg = hashColor(c.chat_jid);
-          const active = c.chat_jid === this._selectedChatJid ? "active" : "";
-          const unread = c.unread_count > 0 || Boolean(c.marked_unread);
-          const ticks = c.last_from_me ? `<span class="checks">✓✓ </span>` : "";
-          const isMuted = Number(c.mute_end_time || 0) < 0 || Number(c.mute_end_time || 0) > nowSec;
-          const flags = `${c.pinned ? "📌" : ""}${isMuted ? "🔇" : ""}`;
-          return `
-            <div class="chat-row ${active}" data-jid="${escapeHtml(c.chat_jid)}">
-              <div class="avatar" style="background:${bg}">${escapeHtml(initialsFor(title, c.chat_jid))}</div>
-              <div class="chat-meta">
-                <div class="chat-top">
-                  <div class="chat-name">${escapeHtml(title)}</div>
-                  <div class="chat-time ${unread ? "unread" : ""}">${escapeHtml(formatChatListTime(c.last_ts))}</div>
-                </div>
-                <div class="chat-bot">
-                  <div class="chat-prev">${ticks}${escapeHtml(c.last_message || (c.is_group ? "Group chat" : "WhatsApp chat"))}</div>
-                  <div class="chat-flags">
-                    ${flags ? `<span>${flags}</span>` : ""}
-                    ${c.unread_count > 0 ? `<span class="unread-pill">${c.unread_count}</span>` : (c.marked_unread ? `<span class="unread-pill">•</span>` : "")}
-                  </div>
+      const renderRow = (c) => {
+        const title = displayChatTitle(c);
+        const bg = hashColor(c.chat_jid);
+        const active = c.chat_jid === this._selectedChatJid ? "active" : "";
+        const unread = c.unread_count > 0 || Boolean(c.marked_unread);
+        const ticks = c.last_from_me ? `<span class="checks">✓✓ </span>` : "";
+        const isMuted = Number(c.mute_end_time || 0) < 0 || Number(c.mute_end_time || 0) > nowSec;
+        const flags = `${c.pinned ? "📌" : ""}${isMuted ? "🔇" : ""}`;
+        const fallbackPreview = c.is_channel ? "WhatsApp channel" : (c.is_group ? "Group chat" : "Contact · tap to message");
+        return `
+          <div class="chat-row ${active}" data-jid="${escapeHtml(c.chat_jid)}">
+            <div class="avatar" style="background:${bg}">${escapeHtml(initialsFor(title, c.chat_jid))}</div>
+            <div class="chat-meta">
+              <div class="chat-top">
+                <div class="chat-name">${escapeHtml(title)}</div>
+                <div class="chat-time ${unread ? "unread" : ""}">${escapeHtml(formatChatListTime(c.last_ts))}</div>
+              </div>
+              <div class="chat-bot">
+                <div class="chat-prev">${ticks}${escapeHtml(c.last_message || fallbackPreview)}</div>
+                <div class="chat-flags">
+                  ${flags ? `<span>${flags}</span>` : ""}
+                  ${c.unread_count > 0 ? `<span class="unread-pill">${c.unread_count}</span>` : (c.marked_unread ? `<span class="unread-pill">•</span>` : "")}
                 </div>
               </div>
             </div>
-          `;
-        })
-        .join("");
+          </div>
+        `;
+      };
+      const rowsHtml = items.map(renderRow).join("");
+      const contactsHtml = contactMatches.length > 0
+        ? `<div class="chat-sec-hdr">Contacts &amp; Groups</div>` + contactMatches.map(renderRow).join("")
+        : "";
 
-      el.innerHTML = bannerHtml + rowsHtml;
+      el.innerHTML = bannerHtml + rowsHtml + contactsHtml;
       el.querySelector("#btnToggleArchiveView")?.addEventListener("click", () => {
         this._showArchived = !this._showArchived;
         this._renderChatList();
@@ -1319,9 +1386,11 @@
         return;
       }
       bar.style.display = "flex";
-      const chat = this._chats.find((c) => c.chat_jid === this._selectedChatJid) || {
-        chat_jid: this._selectedChatJid,
-      };
+      const chat =
+        this._chats.find((c) => c.chat_jid === this._selectedChatJid) ||
+        this._contacts.find((c) => c.chat_jid === this._selectedChatJid) || {
+          chat_jid: this._selectedChatJid,
+        };
       const title = displayChatTitle(chat);
       const bg = hashColor(this._selectedChatJid);
 
