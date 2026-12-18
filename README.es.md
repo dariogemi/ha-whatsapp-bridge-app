@@ -42,7 +42,7 @@ El repositorio `dariogemi/ha-whatsapp-bridge-app` incluye **ambas** partes integ
 
 ---
 
-## WhatsApp Web a Pantalla Completa dentro de Home Assistant (`v2.6.1`)
+## WhatsApp Web a Pantalla Completa dentro de Home Assistant (`v2.7.0`)
 
 Convertí cualquier vista de Home Assistant — o usá directamente la pestaña **💬 Chats** incluida en el panel Ingress de la propia App — en una interfaz **WhatsApp Web** en vivo (`custom:whatsapp-studio-chat-card` incluida automáticamente en la integración Marketplace/HACS, o standalone dentro de la App):
 
@@ -79,7 +79,7 @@ La mayoría de los puentes autoalojados dependen de **Chromium headless** o moto
 
 ## Todo Incluido de Fábrica
 
-- **Integración HACS Cero-YAML (`custom_components/whatsapp_studio`):** 13 acciones `whatsapp_studio.*` guiadas en la UI (incluyendo envío multi-destinatario en `send_message` y mensajes temporales `expiration`), entidades `notify` por chat/grupo, `switch` para Assist y Alertas Admin, botones de reconexión y **Cerrar Sesión / Nuevo QR**, sensores con atributos del último mensaje, **Device Triggers** y **HA Repairs**.
+- **Integración HACS Cero-YAML (`custom_components/whatsapp_studio`):** 15 acciones `whatsapp_studio.*` guiadas en la UI (incluyendo `transcribe_audio` STT, `send_tts` notas de voz Opus PTT, envío multi-destinatario en `send_message` y mensajes temporales `expiration`), entidades `notify` por chat/grupo, `switch` para Assist y Alertas Admin, botones de reconexión y **Cerrar Sesión / Nuevo QR**, sensores con atributos del último mensaje, **Device Triggers** y **HA Repairs**.
 - **Puente 1-Clic con HA Assist (Texto y Notas de Voz):** Autorizá números en Opciones para hablar con Assist mediante `stt` → `conversation.process` → respuesta en texto o **nota de voz Opus** (mostrando presencia *grabando audio...*).
 - **Alertas Proactivas y Comandos de Admin:** Avisos opcionales al iniciar HA o reconectar tras caída + comandos autorizados (`!wa-status`, `!wa-diagnose`, `!wa-logs`, `!wa-reconnect`, `!wa-help`).
 - **Descubrimiento de Grupos y Canales:** Copiá IDs en 1 clic desde el panel Studio o ejecutá `whatsapp_studio.get_groups` con `create_notification: true` para ver una tabla Markdown en tus notificaciones de HA.
@@ -94,7 +94,7 @@ La mayoría de los puentes autoalojados dependen de **Chromium headless** o moto
 | [**Tarjeta WhatsApp Full-Screen**](docs/WHATSAPP_DASHBOARD.md) | YAML completo de vista `type: panel`, opciones de la tarjeta, temas y solución de errores |
 | [**Ejemplos de Automatización**](docs/EXAMPLES.md) | Alertas temporales de cámaras, envío multi-destinatario, encuestas accionables, Assist y comandos `!wa-*` |
 | [**Guía Docker Standalone**](docs/DOCKER_STANDALONE.md) | [`docker-compose.yml`](docker-compose.yml) y referencia completa de variables `WA_*` para HA Container/Core |
-| [**Changelog y Novedades**](whatsapp_bridge/CHANGELOG.md) | Historial de versiones (`v2.6.1`) y detalles técnicos del add-on |
+| [**Changelog y Novedades**](whatsapp_bridge/CHANGELOG.md) | Historial de versiones (`v2.7.0`) y detalles técnicos del add-on |
 
 ---
 
@@ -167,7 +167,7 @@ Importá cualquiera de estas automatizaciones directo en tu Home Assistant:
 ---
 
 <details>
-<summary><strong>Avanzado: Referencia API REST, WebSocket y <code>rest_command</code> YAML (v2.6.1)</strong></summary>
+<summary><strong>Avanzado: Referencia API REST, WebSocket y <code>rest_command</code> YAML (v2.7.0)</strong></summary>
 
 > Especificación OpenAPI 3.0.3 interactiva disponible en `GET /api/openapi.json` y dentro de la pestaña **Configuración & API**.
 

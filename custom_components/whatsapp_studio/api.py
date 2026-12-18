@@ -132,7 +132,7 @@ class WhatsAppStudioClient:
         return await self.async_get_status()
 
     async def async_send_message(self, payload: dict[str, Any]) -> dict[str, Any]:
-        if payload.get("media_path"):
+        if payload.get("media_path") or payload.get("media_base64"):
             return await self._request("POST", "/api/send", payload=payload, timeout_sec=60)
         return await self._request("POST", "/api/ha-send", payload=payload, timeout_sec=60)
 
@@ -234,9 +234,10 @@ class WhatsAppStudioClient:
         encoded = quote(chat_jid, safe="")
         return await self._request("POST", f"/api/chats/{encoded}/read", payload={}, timeout_sec=15)
 
-    async def async_get_media_data_url(
-        self, message_id: str, fmt: str = ""
-    ) -> dict[str, Any]:
+    async def async_get_media_bytes(
+        self, message_id: str, fmt: str = "", max_bytes: int = 25 * 1024 * 1024
+    ) -> tuple[bytes, str]:
+        """Download raw inbound/cached media bytes and mimetype via /api/media/{id}."""
         encoded = quote(message_id, safe="")
         url = f"{self.http_base}/api/media/{encoded}"
         params = {"format": fmt} if fmt else None
@@ -250,19 +251,27 @@ class WhatsAppStudioClient:
                 if resp.status >= 400:
                     raise BridgeAPIError(f"Media unavailable (HTTP {resp.status})")
                 raw = await resp.read()
-                if len(raw) > 15 * 1024 * 1024:
-                    raise BridgeAPIError("Media exceeds 15MB inline limit")
+                if max_bytes > 0 and len(raw) > max_bytes:
+                    raise BridgeAPIError(f"Media exceeds {max_bytes // (1024 * 1024)}MB limit")
                 mime = (resp.headers.get("Content-Type") or "application/octet-stream").split(";")[0].strip()
-                b64 = base64.b64encode(raw).decode("ascii")
-                return {
-                    "ok": True,
-                    "mimetype": mime,
-                    "data_url": f"data:{mime};base64,{b64}",
-                }
+                return raw, mime
         except (BridgeAuthError, BridgeAPIError):
             raise
         except (aiohttp.ClientError, asyncio.TimeoutError) as err:
             raise BridgeConnectionError(f"Failed fetching media {url}: {err}") from err
+
+    async def async_get_media_data_url(
+        self, message_id: str, fmt: str = ""
+    ) -> dict[str, Any]:
+        raw, mime = await self.async_get_media_bytes(
+            message_id, fmt=fmt, max_bytes=15 * 1024 * 1024
+        )
+        b64 = base64.b64encode(raw).decode("ascii")
+        return {
+            "ok": True,
+            "mimetype": mime,
+            "data_url": f"data:{mime};base64,{b64}",
+        }
 
     async def async_get_chat_avatar_data_url(self, chat_jid: str) -> dict[str, Any]:
         encoded = quote(chat_jid, safe="")

@@ -94,7 +94,7 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertTrue(data["config_flow"])
         self.assertEqual(data["requirements"], [])
         self.assertEqual(data["iot_class"], "local_push")
-        self.assertEqual(data["version"], "2.6.1")
+        self.assertEqual(data["version"], "2.7.0")
         self.assertIn("messaging_notifications.chat_apps", data.get("categories", []))
         self.assertEqual(data.get("dependencies"), ["frontend", "http", "websocket_api"])
 
@@ -182,6 +182,8 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
             "set_group_subject",
             "set_group_picture",
             "pair_phone",
+            "transcribe_audio",
+            "send_tts",
         }
         self.assertEqual(set(services.keys()), expected)
         self.assertIn("expiration", services["send_message"]["fields"])
@@ -620,6 +622,87 @@ class TestClientAPIAndAssistBridge(unittest.TestCase):
         self.assertEqual(res["updated"], 2)
         self.assertTrue(sess.calls[-1][1].endswith("/api/chats/bulk"))
         self.assertEqual(sess.calls[-1][2]["json"]["action"], "archive")
+
+    def test_voice_helpers_and_http_media_bytes(self) -> None:
+        self.assertEqual(
+            self.assist.resolve_stt_language(["en-US", "es-UY", "es-ES"], requested_lang="es"),
+            "es-UY",
+        )
+        self.assertEqual(
+            self.assist.resolve_stt_language(["en-US", "es-ES"], requested_lang="es"),
+            "es-ES",
+        )
+        self.assertEqual(
+            self.assist.resolve_stt_language(["en-US", "fr-FR"], requested_lang="fr-FR"),
+            "fr-FR",
+        )
+        self.assertEqual(
+            self.assist.resolve_stt_language(["en-US", "de-DE"], requested_lang="ja"),
+            "en-US",
+        )
+
+        self.assertTrue(self.assist.is_bot_tts_filename("wa_studio_tts_12345.ogg"))
+        self.assertTrue(self.assist.is_bot_tts_filename("/tmp/assist_tts_999.ogg"))
+        self.assertFalse(self.assist.is_bot_tts_filename("1797622000_ABC123.ogg"))
+
+        self.assertEqual(
+            self.assist.strip_tts_markup("🤖 **Las luces** de `Sala` están [encendidas](http://x)"),
+            "Las luces de Sala están encendidas",
+        )
+
+        class _VoiceResp:
+            def __init__(self, status=200, raw=b"", body=None, headers=None):
+                self.status = status
+                self._raw = raw
+                self._body = body or {"ok": True, "message_id": "MSG_TTS_1"}
+                self.headers = headers or {"Content-Type": "audio/ogg; codecs=opus"}
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def read(self):
+                return self._raw
+
+            async def json(self, content_type=None):
+                return self._body
+
+            async def text(self):
+                return json.dumps(self._body)
+
+        class _VoiceSession:
+            def __init__(self):
+                self.calls = []
+
+            def get(self, url, **kwargs):
+                self.calls.append(("GET", url, kwargs))
+                return _VoiceResp(raw=b"OggS\x00test", headers={"Content-Type": "audio/ogg; codecs=opus"})
+
+            def request(self, method, url, **kwargs):
+                self.calls.append((method, url, kwargs))
+                return _VoiceResp(body={"ok": True, "message_id": "MSG_TTS_OUT"})
+
+        sess = _VoiceSession()
+        client = self.api.WhatsAppStudioClient(sess, "http://127.0.0.1:8765")
+        raw, mime = asyncio.run(client.async_get_media_bytes("MSG_VOICE_1"))
+        self.assertEqual(raw, b"OggS\x00test")
+        self.assertEqual(mime, "audio/ogg")
+        self.assertTrue(sess.calls[-1][1].endswith("/api/media/MSG_VOICE_1"))
+
+        out_res = asyncio.run(
+            client.async_send_message(
+                {
+                    "recipient": "120363431290117978@g.us",
+                    "media_base64": "AQID",
+                    "filename": "wa_studio_tts_1.mp3",
+                }
+            )
+        )
+        self.assertTrue(out_res["ok"])
+        self.assertTrue(sess.calls[-1][1].endswith("/api/send"))
+        self.assertEqual(sess.calls[-1][2]["json"]["filename"], "wa_studio_tts_1.mp3")
 
 
 if __name__ == "__main__":

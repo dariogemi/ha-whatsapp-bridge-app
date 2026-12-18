@@ -42,7 +42,7 @@ This repository (`dariogemi/ha-whatsapp-bridge-app`) includes **both** component
 
 ---
 
-## Full-Screen WhatsApp Web Inside Home Assistant (`v2.6.1`)
+## Full-Screen WhatsApp Web Inside Home Assistant (`v2.7.0`)
 
 Turn any Home Assistant view — or open the **💬 Chats** tab built directly into the App's sidebar Ingress panel — into a live **WhatsApp Web** interface (`custom:whatsapp-studio-chat-card` bundled with the HACS/Marketplace integration, or standalone inside the App):
 
@@ -79,7 +79,7 @@ Most WhatsApp gateways for Home Assistant wrap **headless Chromium** or heavy **
 
 ## Everything Included Out of the Box
 
-- **Zero-YAML HACS Integration (`custom_components/whatsapp_studio`):** 13 UI-guided `whatsapp_studio.*` actions (with multi-recipient `send_message` & auto-expiring `expiration` timers), per-chat `notify` entities, `switch` toggles for Assist & Admin Alerts, diagnostic/logout `button` entities, last-event `sensor` attributes, native **Device Triggers**, and **HA Repairs**.
+- **Zero-YAML HACS Integration (`custom_components/whatsapp_studio`):** 15 UI-guided `whatsapp_studio.*` actions (including `transcribe_audio` STT, `send_tts` Opus PTT voice replies, multi-recipient `send_message`, and auto-expiring `expiration` timers), per-chat `notify` entities, `switch` toggles for Assist & Admin Alerts, diagnostic/logout `button` entities, last-event `sensor` attributes, native **Device Triggers**, and **HA Repairs**.
 - **1-Click Home Assistant Assist (Text & Voice Notes):** Authorize trusted numbers in Options to talk directly to Assist via `stt` → `conversation.process` → text or **Opus voice note** reply (with live `recording...` presence).
 - **Proactive Admin Alerts & Commands:** Optional HA startup and reconnect-downtime alerts plus authorized WhatsApp commands (`!wa-status`, `!wa-diagnose`, `!wa-logs`, `!wa-reconnect`, `!wa-help`).
 - **Group & Channel Discovery:** Inspect IDs in the Ingress Studio UI or run `whatsapp_studio.get_groups` with `create_notification: true` for an instant Markdown table in HA Notifications.
@@ -94,7 +94,7 @@ Most WhatsApp gateways for Home Assistant wrap **headless Chromium** or heavy **
 | [**Full-Screen WhatsApp Card**](docs/WHATSAPP_DASHBOARD.md) | 1-step `type: panel` View YAML, card options, dark/light/auto themes, troubleshooting |
 | [**Automation Examples**](docs/EXAMPLES.md) | Disappearing camera alerts, multi-recipient alerts, interactive polls, Assist, `!wa-*` admin commands |
 | [**Docker Standalone Guide**](docs/DOCKER_STANDALONE.md) | [`docker-compose.yml`](docker-compose.yml) & full `WA_*` environment variable reference for HA Container/Core |
-| [**Add-on Docs & Changelog**](whatsapp_bridge/CHANGELOG.md) | Release history (`v2.6.1`) and Supervisor add-on details |
+| [**Add-on Docs & Changelog**](whatsapp_bridge/CHANGELOG.md) | Release history (`v2.7.0`) and Supervisor add-on details |
 
 ---
 
@@ -168,7 +168,7 @@ Import any ready-to-use automation directly into Home Assistant:
 ---
 
 <details>
-<summary><strong>Advanced: REST API & Legacy <code>rest_command</code> YAML Reference (v2.6.1)</strong></summary>
+<summary><strong>Advanced: REST API & Legacy <code>rest_command</code> YAML Reference (v2.7.0)</strong></summary>
 
 > Interactive OpenAPI 3.0.3 schema available live at `GET /api/openapi.json` and inside the **Configuración & API** tab.
 

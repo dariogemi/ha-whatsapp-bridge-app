@@ -14,6 +14,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
 from .api import BridgeAPIError, WhatsAppStudioClient
+from .assist_bridge import async_send_tts_voice_note, async_transcribe_whatsapp_audio
 from .const import DOMAIN
 from .coordinator import WhatsAppStudioCoordinator
 
@@ -184,6 +185,28 @@ PAIR_PHONE_SCHEMA = vol.Schema(
     }
 )
 
+TRANSCRIBE_AUDIO_SCHEMA = vol.Schema(
+    {
+        vol.Optional("config_entry_id"): cv.string,
+        vol.Optional("message_id", default=""): cv.string,
+        vol.Optional("media_path", default=""): cv.string,
+        vol.Required("stt_entity"): cv.string,
+        vol.Optional("language", default=""): cv.string,
+    }
+)
+
+SEND_TTS_SCHEMA = vol.Schema(
+    {
+        **TARGET_FIELDS,
+        vol.Required("message"): cv.string,
+        vol.Required("tts_entity"): cv.string,
+        vol.Optional("language", default=""): cv.string,
+        vol.Optional("voice", default=""): cv.string,
+        vol.Optional("reply_to", default=""): cv.string,
+        vol.Optional("typing", default=True): cv.boolean,
+    }
+)
+
 
 def _resolve_coordinator(hass: HomeAssistant, entry_id: str | None) -> WhatsAppStudioCoordinator:
     raw = hass.data.get(DOMAIN, {})
@@ -295,6 +318,77 @@ async def _call_pair_phone(
     return await coord.client.async_pair_phone(data["phone"])
 
 
+async def _call_transcribe_audio(
+    coord: WhatsAppStudioCoordinator, data: dict[str, Any]
+) -> dict[str, Any]:
+    res = await async_transcribe_whatsapp_audio(
+        coord.hass,
+        coord,
+        stt_entity=str(data["stt_entity"]),
+        message_id=str(data.get("message_id") or ""),
+        media_path=str(data.get("media_path") or ""),
+        language=str(data.get("language") or ""),
+    )
+    if not res.get("ok"):
+        raise HomeAssistantError(str(res.get("error") or "Audio transcription failed"))
+    return res
+
+
+async def _call_send_tts(
+    coord: WhatsAppStudioCoordinator, data: dict[str, Any]
+) -> dict[str, Any]:
+    target_payload: dict[str, Any] = {}
+    for key in ("recipient", "number", "group", "group_id"):
+        val = data.get(key)
+        if isinstance(val, list):
+            targets = parse_recipient_targets(val)
+            if targets:
+                target_payload[key] = targets[0]
+        elif str(val or "").strip():
+            if key in ("recipient", "number"):
+                targets = parse_recipient_targets(str(val))
+                if targets:
+                    target_payload[key] = targets[0]
+            else:
+                target_payload[key] = str(val).strip()
+
+    if not target_payload:
+        raise ServiceValidationError("Provide recipient, number, group, or group_id.")
+
+    try:
+        res = await async_send_tts_voice_note(
+            coord.hass,
+            coord,
+            target_payload=target_payload,
+            message=str(data["message"]),
+            tts_entity=str(data["tts_entity"]),
+            language=str(data.get("language") or ""),
+            voice=str(data.get("voice") or ""),
+            reply_to=str(data.get("reply_to") or ""),
+            typing=bool(data.get("typing", True)),
+        )
+    except ValueError as err:
+        raise ServiceValidationError(str(err)) from err
+    except BridgeAPIError:
+        raise
+    except Exception as err:
+        raise HomeAssistantError(f"TTS voice note send failed: {err}") from err
+
+    target_label = str(
+        target_payload.get("recipient")
+        or target_payload.get("group_id")
+        or target_payload.get("group")
+        or target_payload.get("number")
+        or ""
+    )
+    coord.record_last_event(
+        "message_sent",
+        chat=target_label,
+        content=f"[TTS] {str(data.get('message') or '')[:80]}",
+    )
+    return res
+
+
 def _client_forwarder(
     method_getter: Callable[[WhatsAppStudioClient], Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]]
 ) -> Callable[[WhatsAppStudioCoordinator, dict[str, Any]], Awaitable[dict[str, Any]]]:
@@ -329,6 +423,8 @@ async def async_register_services(hass: HomeAssistant) -> None:
         "set_group_subject": (SET_GROUP_SUBJECT_SCHEMA, _client_forwarder(lambda c: c.async_set_group_subject)),
         "set_group_picture": (SET_GROUP_PICTURE_SCHEMA, _client_forwarder(lambda c: c.async_set_group_picture)),
         "pair_phone": (PAIR_PHONE_SCHEMA, _call_pair_phone),
+        "transcribe_audio": (TRANSCRIBE_AUDIO_SCHEMA, _call_transcribe_audio),
+        "send_tts": (SEND_TTS_SCHEMA, _call_send_tts),
     }
 
     for service_name, (schema, handler) in registry.items():
@@ -349,6 +445,13 @@ async def async_register_services(hass: HomeAssistant) -> None:
                 payload.get("media_url") or payload.get("media_path")
             ):
                 raise ServiceValidationError("Provide either media_url or media_path.")
+            if _name == "transcribe_audio" and not (
+                str(payload.get("message_id") or "").strip()
+                or str(payload.get("media_path") or "").strip()
+            ):
+                raise ServiceValidationError("Provide either message_id or media_path.")
+            if _name == "send_tts" and not str(payload.get("message") or "").strip():
+                raise ServiceValidationError("Provide a non-empty message for TTS.")
 
             try:
                 result = await _handler(coord, payload)

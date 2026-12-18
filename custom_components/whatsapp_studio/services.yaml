@@ -452,3 +452,92 @@ pair_phone:
       required: true
       selector:
         text:
+
+transcribe_audio:
+  name: Transcribe WhatsApp Audio (STT)
+  description: Download a WhatsApp voice note over HTTP (or local path) and transcribe it with a Home Assistant STT entity.
+  fields:
+    config_entry_id:
+      name: Bridge Instance
+      selector:
+        config_entry:
+          integration: whatsapp_studio
+    message_id:
+      name: Message ID
+      description: WhatsApp message ID of the inbound/sent audio note (fetches over HTTP from /api/media/{id}).
+      selector:
+        text:
+    media_path:
+      name: Local Media Path (Optional)
+      description: Optional local file path fallback if the audio is already accessible on Home Assistant Core.
+      selector:
+        text:
+    stt_entity:
+      name: STT Entity
+      required: true
+      example: "stt.home_assistant_cloud"
+      selector:
+        entity:
+          domain: stt
+    language:
+      name: Language (Optional)
+      description: Optional locale hint (e.g. es, es-UY, en-US).
+      selector:
+        text:
+
+send_tts:
+  name: Send Text-to-Speech Voice Note (PTT)
+  description: Synthesize text using a Home Assistant TTS entity and deliver it to WhatsApp as a native Ogg Opus PTT voice note.
+  fields:
+    config_entry_id:
+      name: Bridge Instance
+      selector:
+        config_entry:
+          integration: whatsapp_studio
+    recipient:
+      name: Recipient
+      description: Phone number, WhatsApp JID, or group name.
+      selector:
+        text:
+    number:
+      name: Phone Number
+      selector:
+        text:
+    group:
+      name: Group Name
+      selector:
+        text:
+    group_id:
+      name: Group ID
+      selector:
+        text:
+    message:
+      name: Spoken Message
+      required: true
+      selector:
+        text:
+          multiline: true
+    tts_entity:
+      name: TTS Entity
+      required: true
+      example: "tts.home_assistant_cloud"
+      selector:
+        entity:
+          domain: tts
+    language:
+      name: Language (Optional)
+      selector:
+        text:
+    voice:
+      name: Voice (Optional)
+      selector:
+        text:
+    reply_to:
+      name: Reply To Message ID
+      selector:
+        text:
+    typing:
+      name: Recording Presence Simulation
+      default: true
+      selector:
+        boolean:

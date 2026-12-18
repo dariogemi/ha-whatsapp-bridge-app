@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.7.0 — Native Voice Note STT & TTS Actions (`transcribe_audio` / `send_tts`) & HTTP Voice Pipeline
+- **Two New Home Assistant Actions (`services.py`, `services.yaml`, `assist_bridge.py`):**
+  - `whatsapp_studio.transcribe_audio`: fetches WhatsApp voice notes directly over HTTP (`GET /api/media/{id}`) — zero shared filesystem folders required — transcodes to 16 kHz mono PCM via `ffmpeg`, matches BCP-47 locales (`es` → `es-UY` / `es-ES`), and returns `{text, language}` from any HA `stt.*` entity (e.g., `stt.home_assistant_cloud`).
+  - `whatsapp_studio.send_tts`: synthesizes text (stripping bot emojis/Markdown) through any HA `tts.*` entity and sends base64 audio to `POST /api/send` (`wa_studio_tts_*` anti-loop prefix) for automatic Ogg Opus PTT voice-note delivery with `"recording..."` presence.
+- **Zero-Folder HTTP Audio Transport (`api.py`, `assist_bridge.py`):** Adds `WhatsAppStudioClient.async_get_media_bytes`, routes `media_base64` payloads cleanly to `/api/send`, and updates `WhatsAppAssistBridge` to work without `/media/whatsapp` mounts while preventing self-reply loops via `is_bot_tts_filename`.
+
 ## 2.6.1 — Complete WhatsApp List Membership, `@lid` Reconciliation & Archived List Visibility
 - **Auto-Create `chats` Rows for List Members & Preserved Limit (`meta_store.go`, `chats.go`):** `SetChatListMember`, `ReplaceChatListMembers`, and SQLite startup migration now ensure every member of a WhatsApp List has a `chats` row, and `ListChats` / `/api/chats` never truncate active list members past the chat limit (raised default limit to `500`).
 - **Show Archived Chats Inside Custom Lists (`whatsapp-studio-chat-card.js`, `ui/index.html`, `meta_store.go`):** List counts and `list:<id>` filter chips now include archived list members (badged with `📥`) instead of hiding them.
