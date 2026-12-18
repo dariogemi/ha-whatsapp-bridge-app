@@ -733,6 +733,29 @@ func (s *MetaStore) SetChatReadState(accountID, chatJID string, read bool) error
 	return err
 }
 
+func (s *MetaStore) DeleteChat(accountID, chatJID string) error {
+	if s == nil || s.db == nil || strings.TrimSpace(chatJID) == "" {
+		return nil
+	}
+	accID := normalizeAccountID(accountID)
+	jid := strings.TrimSpace(chatJID)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	for _, q := range []string{
+		`DELETE FROM messages WHERE account_id = ? AND chat_jid = ?`,
+		`DELETE FROM chat_list_members WHERE account_id = ? AND chat_jid = ?`,
+		`DELETE FROM chats WHERE account_id = ? AND chat_jid = ?`,
+	} {
+		if _, err := tx.Exec(q, accID, jid); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 func (s *MetaStore) UpdateChatName(accountID, chatJID, name string, createIfMissing bool) error {
 	cleanName := strings.TrimSpace(name)
 	if s == nil || s.db == nil || strings.TrimSpace(chatJID) == "" || cleanName == "" {

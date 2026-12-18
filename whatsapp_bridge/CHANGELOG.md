@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.6.0 — Universal Speaker Audio Playback, Bulk Chat Selection & Actions, Scrollable Lists Bar & Keyword Blueprint Upgrade
+- **Universal Speaker Audio Playback (`whatsapp-studio-chat-card.js`, `ui/index.html`):** Routes audio playback through cached MP3 (`?format=mp3`) for consistent speaker output across Chrome, Edge, Safari, iOS, Android, and WebViews, and ensures `<audio>` starts unmuted with audible volume on play.
+- **Bulk Chat Selection & Multi-Action Toolbar (`meta_store.go`, `chats.go`, `main.go`, `openapi.go`, `api.py`, `websocket_api.py`, UIs):** Adds `☑️` multi-select mode with **All / None**, **📥 Archive / 📤 Unarchive**, **✅ Mark Read**, **🔵 Mark Unread**, and **🗑️ Delete** (mirroring to SQLite + WhatsApp AppState via `POST /api/chats/bulk`, `/unread`, `/delete`, and `whatsapp_studio/bulk_chats`).
+- **Horizontally Scrollable WhatsApp Lists Bar (`whatsapp-studio-chat-card.js`, `ui/index.html`):** Adds crisp single-row horizontal scrolling with `‹` / `›` navigation buttons, desktop mouse-wheel horizontal panning, and touch drag.
+- **Keyword Blueprint Upgrade (`whatsapp_keyword_action.yaml`):** Adds `allow_own_messages` toggle for testing/triggering from the linked account in groups and makes `confirmation_message` optional (skipping static reply when blank so custom AI/Assist actions can reply dynamically).
+
 ## 2.5.0 — Chat Profile Pictures (Avatars), Complete WhatsApp Lists + Favorites Sync & Clean Media Availability UX
 - **Chat & Group Profile Pictures (`avatars.go`, `chats.go`, `main.go`, `api.py`, `websocket_api.py`):** Fetches and caches WhatsApp user/group/community profile photos in `<storeDir>/avatars/` (24h TTL, 6h miss cache, concurrency-limited to 4, auto-invalidated via `*events.Picture`), exposed via `GET /api/chats/{jid}/avatar` and `whatsapp_studio/avatar` WebSocket command and rendered circularly in both the Lovelace Card and Ingress Chats UI.
 - **Full WhatsApp Lists + ⭐ Favorites + Reordering Sync (`sync.go`, `meta_store.go`, `whatsapp-studio-chat-card.js`, `ui/index.html`):** Includes `WAPatchCriticalBlock`, handles raw `*events.AppState` `FavoritesAction` and `LabelReorderingAction`, normalizes unnamed `FAVORITES` to `"Favoritos"`, hides unnamed duplicate built-in presets (`UNREAD`, `GROUPS`, `ONE_ON_ONE`), and wraps filter chips cleanly with non-zero counts.

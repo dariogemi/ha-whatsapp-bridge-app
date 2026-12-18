@@ -1,6 +1,6 @@
-/* WhatsApp Bridge Studio — Full-Screen WhatsApp Web Dashboard Card (v2.5.0) */
+/* WhatsApp Bridge Studio — Full-Screen WhatsApp Web Dashboard Card (v2.6.0) */
 (() => {
-  const CARD_VERSION = "2.5.0";
+  const CARD_VERSION = "2.6.0";
 
   const AVATAR_PALETTE = [
     "#00a884",
@@ -243,6 +243,10 @@
       this._avatarCache = new Map(); // chat_jid -> "pending" | "none" | url
       this._avatarQueue = [];
       this._avatarActive = 0;
+      this._selectMode = false;
+      this._selectedJids = new Set();
+      this._visibleChatJids = [];
+      this._bulkBusy = false;
       this._showEmoji = false;
       this._showNewChat = false;
       this._showPollModal = false;
@@ -635,7 +639,61 @@
       }
     }
 
+    async _runBulkAction(action) {
+      if (this._bulkBusy || this._selectedJids.size === 0) return;
+      const jids = Array.from(this._selectedJids);
+      if (action === "delete") {
+        const ok = window.confirm(`¿Eliminar ${jids.length} chat(s) seleccionado(s) de la vista local y WhatsApp?`);
+        if (!ok) return;
+      }
+      this._bulkBusy = true;
+      this._renderBulkBar();
+      try {
+        const payload = {
+          type: "whatsapp_studio/bulk_chats",
+          chat_jids: jids,
+          action,
+        };
+        if (this._selectedEntryId) payload.entry_id = this._selectedEntryId;
+        const res = await this._callWS(payload);
+        if (action === "delete" && this._selectedJids.has(this._selectedChatJid)) {
+          this._selectedChatJid = "";
+          this._messages = [];
+          this._renderChatHeader();
+          this._renderMessages(true);
+        }
+        this._selectedJids.clear();
+        this._selectMode = false;
+        await this._loadChats(true);
+        const cnt = res?.updated ?? jids.length;
+        const labels = {
+          archive: `Archived ${cnt} chat(s)`,
+          unarchive: `Unarchived ${cnt} chat(s)`,
+          mark_read: `Marked ${cnt} chat(s) read`,
+          mark_unread: `Marked ${cnt} chat(s) unread`,
+          delete: `Deleted ${cnt} chat(s)`,
+        };
+        this._showToast(labels[action] || `Updated ${cnt} chat(s)`);
+      } catch (err) {
+        this._errorMsg = err?.message || String(err);
+        this._renderHeaderControls();
+      } finally {
+        this._bulkBusy = false;
+        this._renderBulkBar();
+      }
+    }
+
     async _selectChat(chatJid) {
+      if (this._selectMode) {
+        if (this._selectedJids.has(chatJid)) {
+          this._selectedJids.delete(chatJid);
+        } else {
+          this._selectedJids.add(chatJid);
+        }
+        this._renderBulkBar();
+        this._renderChatList();
+        return;
+      }
       this._selectedChatJid = chatJid;
       this._mobilePane = "chat";
       this._replyTo = null;
@@ -692,7 +750,7 @@
       try {
         const payload = { type: "whatsapp_studio/media", message_id: messageId };
         if (this._selectedEntryId) payload.entry_id = this._selectedEntryId;
-        if (isAudio && needsMp3Fallback()) payload.format = "mp3";
+        if (isAudio) payload.format = "mp3";
         const res = await this._callWS(payload);
         if (res?.data_url) {
           const objUrl = dataUrlToObjectUrl(res.data_url);
@@ -999,9 +1057,34 @@
             width: 100%; padding: 8px 12px; border-radius: 8px; border: none; outline: none;
             background: var(--wa-panel); color: var(--wa-text); font-size: 13px;
           }
-          .filter-row {
-            display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; padding-bottom: 2px;
+          .filter-bar {
+            display: flex; align-items: center; gap: 4px; margin-top: 8px;
           }
+          .filter-nav {
+            border: 1px solid var(--wa-border); background: var(--wa-panel); color: var(--wa-muted);
+            width: 24px; height: 24px; border-radius: 50%; cursor: pointer; flex-shrink: 0;
+            display: inline-flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1;
+          }
+          .filter-nav:hover { background: var(--wa-hover); color: var(--wa-text); }
+          .filter-row {
+            display: flex; flex-wrap: nowrap; gap: 6px; overflow-x: auto; flex: 1; min-width: 0;
+            scroll-behavior: smooth; scrollbar-width: thin; padding-bottom: 2px;
+          }
+          .filter-row::-webkit-scrollbar { height: 4px; }
+          .filter-row::-webkit-scrollbar-thumb { background: rgba(134, 150, 160, 0.35); border-radius: 999px; }
+          .bulk-bar {
+            display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+            padding: 7px 10px; background: rgba(0, 168, 132, 0.14);
+            border-bottom: 1px solid rgba(0, 168, 132, 0.28); font-size: 12px;
+          }
+          .bulk-btn {
+            border: 1px solid var(--wa-border); background: var(--wa-panel); color: var(--wa-text);
+            border-radius: 8px; padding: 4px 8px; font-size: 11px; font-weight: 600; cursor: pointer;
+          }
+          .bulk-btn:hover:not(:disabled) { background: var(--wa-hover); border-color: var(--wa-accent); }
+          .bulk-btn.danger { color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); }
+          .bulk-btn:disabled { opacity: 0.45; cursor: default; }
+          .chat-chk { width: 16px; height: 16px; accent-color: var(--wa-accent); flex-shrink: 0; cursor: pointer; }
           .chip {
             padding: 4px 10px; border-radius: 999px; border: none; cursor: pointer;
             background: var(--wa-panel); color: var(--wa-muted); font-size: 12px; font-weight: 500;
@@ -1192,9 +1275,14 @@
               <div class="wa-hdr" id="sidebarHdr"></div>
               <div id="errorStrip" class="error-strip" style="display:none"></div>
               <div id="statusStrip" class="status-strip" style="display:none"></div>
+              <div id="bulkBar" class="bulk-bar" style="display:none"></div>
               <div class="search-wrap">
                 <input id="searchInput" class="search-box" type="text" placeholder="Search or start new chat..." />
-                <div class="filter-row" id="filterRow"></div>
+                <div class="filter-bar">
+                  <button class="filter-nav" id="btnFilterLeft" type="button" title="Scroll left">‹</button>
+                  <div class="filter-row" id="filterRow"></div>
+                  <button class="filter-nav" id="btnFilterRight" type="button" title="Scroll right">›</button>
+                </div>
               </div>
               <div class="chat-list" id="chatList"></div>
             </aside>
@@ -1224,6 +1312,23 @@
         this._search = e.target.value || "";
         this._renderChatList();
       });
+      const filterRowEl = sr.querySelector("#filterRow");
+      sr.querySelector("#btnFilterLeft")?.addEventListener("click", () => {
+        if (filterRowEl) filterRowEl.scrollLeft -= 180;
+      });
+      sr.querySelector("#btnFilterRight")?.addEventListener("click", () => {
+        if (filterRowEl) filterRowEl.scrollLeft += 180;
+      });
+      filterRowEl?.addEventListener(
+        "wheel",
+        (e) => {
+          if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+            filterRowEl.scrollLeft += e.deltaY;
+            e.preventDefault();
+          }
+        },
+        { passive: false }
+      );
       sr.querySelector("#btnEmoji").addEventListener("click", () => {
         this._showEmoji = !this._showEmoji;
         this._renderEmojiPop();
@@ -1322,6 +1427,7 @@
           }
         </div>
         <div class="hdr-actions">
+          <button class="icon-btn" id="btnSelectChats" title="Select multiple chats" style="${this._selectMode ? "color:var(--wa-accent);background:var(--wa-hover);" : ""}">☑️</button>
           <button class="icon-btn" id="btnNewChat" title="New chat by phone">➕</button>
           <button class="icon-btn" id="btnSyncChats" title="Sync WhatsApp chats, lists &amp; contacts" ${this._syncingChats ? "disabled" : ""}>${this._syncingChats ? "⏳" : "🔄"}</button>
           <button class="icon-btn" id="btnRefreshChats" title="Refresh">↻</button>
@@ -1329,16 +1435,25 @@
           <button class="icon-btn" id="btnFullscreen" title="Toggle Full-Screen">⛶</button>
         </div>
       `;
+      this._renderBulkBar();
       hdr.querySelector("#acctSel")?.addEventListener("change", (e) => {
         this._selectedEntryId = e.target.value;
         this._selectedChatJid = "";
         this._showArchived = false;
+        this._selectMode = false;
+        this._selectedJids.clear();
         this._messages = [];
         this._avatarCache.clear();
         this._avatarQueue = [];
         this._loadChats(false);
         this._renderChatHeader();
         this._renderMessages(true);
+      });
+      hdr.querySelector("#btnSelectChats")?.addEventListener("click", () => {
+        this._selectMode = !this._selectMode;
+        if (!this._selectMode) this._selectedJids.clear();
+        this._renderHeaderControls();
+        this._renderChatList();
       });
       hdr.querySelector("#btnNewChat").addEventListener("click", () => {
         this._showNewChat = true;
@@ -1392,6 +1507,53 @@
           this._renderChatList();
         })
       );
+    }
+
+    _renderBulkBar() {
+      const bar = this.shadowRoot?.querySelector("#bulkBar");
+      if (!bar) return;
+      if (!this._selectMode) {
+        bar.style.display = "none";
+        bar.innerHTML = "";
+        return;
+      }
+      bar.style.display = "flex";
+      const count = this._selectedJids.size;
+      const vis = this._visibleChatJids || [];
+      const allSelected = vis.length > 0 && vis.every((j) => this._selectedJids.has(j));
+      const dis = this._bulkBusy || count === 0 ? "disabled" : "";
+      const archBtn = this._showArchived
+        ? `<button class="bulk-btn" id="btnBulkUnarchive" type="button" ${dis}>📤 Unarchive</button>`
+        : `<button class="bulk-btn" id="btnBulkArchive" type="button" ${dis}>📥 Archive</button>`;
+      bar.innerHTML = `
+        <button class="bulk-btn" id="btnBulkToggleAll" type="button" ${this._bulkBusy ? "disabled" : ""}>${allSelected ? "☐ None" : "☑ All"}</button>
+        <span style="font-weight:700;color:var(--wa-accent);margin-right:auto;">${count} sel.</span>
+        ${archBtn}
+        <button class="bulk-btn" id="btnBulkRead" type="button" ${dis}>✅ Read</button>
+        <button class="bulk-btn" id="btnBulkUnread" type="button" ${dis}>🔵 Unread</button>
+        <button class="bulk-btn danger" id="btnBulkDelete" type="button" ${dis}>🗑️ Delete</button>
+        <button class="bulk-btn" id="btnBulkClose" type="button">✕</button>
+      `;
+      bar.querySelector("#btnBulkToggleAll")?.addEventListener("click", () => {
+        if (allSelected) {
+          vis.forEach((j) => this._selectedJids.delete(j));
+        } else {
+          vis.forEach((j) => this._selectedJids.add(j));
+        }
+        this._renderBulkBar();
+        this._renderChatList();
+      });
+      bar.querySelector("#btnBulkArchive")?.addEventListener("click", () => this._runBulkAction("archive"));
+      bar.querySelector("#btnBulkUnarchive")?.addEventListener("click", () => this._runBulkAction("unarchive"));
+      bar.querySelector("#btnBulkRead")?.addEventListener("click", () => this._runBulkAction("mark_read"));
+      bar.querySelector("#btnBulkUnread")?.addEventListener("click", () => this._runBulkAction("mark_unread"));
+      bar.querySelector("#btnBulkDelete")?.addEventListener("click", () => this._runBulkAction("delete"));
+      bar.querySelector("#btnBulkClose")?.addEventListener("click", () => {
+        this._selectMode = false;
+        this._selectedJids.clear();
+        this._renderHeaderControls();
+        this._renderChatList();
+      });
     }
 
     _renderChatList() {
@@ -1463,8 +1625,11 @@
         return;
       }
 
+      this._visibleChatJids = items.map((c) => c.chat_jid).filter(Boolean);
+      if (this._selectMode) this._renderBulkBar();
+
       const nowSec = Math.floor(Date.now() / 1000);
-      const renderRow = (c) => {
+      const renderRow = (c, allowSelect = true) => {
         const title = displayChatTitle(c);
         const bg = hashColor(c.chat_jid);
         const active = c.chat_jid === this._selectedChatJid ? "active" : "";
@@ -1478,8 +1643,13 @@
           avCached && avCached !== "pending" && avCached !== "none"
             ? `<img class="avatar-img" src="${avCached}" alt="" />`
             : escapeHtml(initialsFor(title, c.chat_jid));
+        const chkHtml =
+          this._selectMode && allowSelect
+            ? `<input type="checkbox" class="chat-chk" ${this._selectedJids.has(c.chat_jid) ? "checked" : ""} aria-label="Select chat" />`
+            : "";
         return `
           <div class="chat-row ${active}" data-jid="${escapeHtml(c.chat_jid)}">
+            ${chkHtml}
             <div class="avatar" data-avatar-jid="${escapeHtml(c.chat_jid)}" style="background:${bg}">${avInner}</div>
             <div class="chat-meta">
               <div class="chat-top">
@@ -1497,9 +1667,9 @@
           </div>
         `;
       };
-      const rowsHtml = items.map(renderRow).join("");
+      const rowsHtml = items.map((c) => renderRow(c, true)).join("");
       const contactsHtml = contactMatches.length > 0
-        ? `<div class="chat-sec-hdr">Contacts &amp; Groups</div>` + contactMatches.map(renderRow).join("")
+        ? `<div class="chat-sec-hdr">Contacts &amp; Groups</div>` + contactMatches.map((c) => renderRow(c, false)).join("")
         : "";
 
       el.innerHTML = bannerHtml + rowsHtml + contactsHtml;
@@ -1719,6 +1889,12 @@
         img.addEventListener("click", () => {
           this._lightboxSrc = img.getAttribute("data-zoom") || "";
           this._renderModal();
+        })
+      );
+      box.querySelectorAll("audio.media-audio").forEach((aud) =>
+        aud.addEventListener("play", () => {
+          aud.muted = false;
+          if (aud.volume === 0) aud.volume = 1;
         })
       );
       box.querySelectorAll("[data-speed-btn]").forEach((btn) =>

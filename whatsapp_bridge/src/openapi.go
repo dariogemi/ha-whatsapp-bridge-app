@@ -102,6 +102,7 @@ func buildOpenAPISpec() map[string]interface{} {
 			"/api/send":          map[string]interface{}{"post": op("Send text, expiration, or allowlisted local container media_path/media_base64", "Messaging", true)},
 			"/api/chats":         map[string]interface{}{"get": op("List WhatsApp chats, contacts, custom lists, pinned & archived state", "Chats", false)},
 			"/api/chats/sync":    map[string]interface{}{"post": op("Synchronize contacts, WhatsApp lists, pinned & archived chats", "Chats", true)},
+			"/api/chats/bulk":    map[string]interface{}{"post": op("Bulk archive, unarchive, mark read/unread, or delete chats", "Chats", true)},
 			"/api/chats/{jid}/messages": map[string]interface{}{"get": op("Get paginated message history for a chat JID", "Chats", false)},
 			"/api/chats/{jid}/read":     map[string]interface{}{"post": op("Reset unread counter for a chat JID", "Chats", false)},
 			"/api/chats/{jid}/archive":  map[string]interface{}{"post": op("Archive or unarchive a chat JID", "Chats", true)},

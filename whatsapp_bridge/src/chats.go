@@ -210,6 +210,111 @@ func (m *BridgeManager) handleChatsSync(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
+func (m *BridgeManager) handleChatsBulk(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !m.checkAPIKey(r, false) {
+		writeJSON(w, http.StatusUnauthorized, map[string]interface{}{"ok": false, "details": "Invalid or missing API Key"})
+		return
+	}
+
+	var req struct {
+		ChatJIDs []string `json:"chat_jids"`
+		Action   string   `json:"action"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "Invalid JSON body"})
+		return
+	}
+	action := strings.ToLower(strings.TrimSpace(req.Action))
+	switch action {
+	case "archive", "unarchive", "mark_read", "mark_unread", "delete":
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "invalid action (expected archive, unarchive, mark_read, mark_unread, delete)"})
+		return
+	}
+	if len(req.ChatJIDs) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "chat_jids is required"})
+		return
+	}
+
+	accID := m.AccountID()
+	seen := make(map[string]bool, len(req.ChatJIDs))
+	validJIDs := make([]string, 0, len(req.ChatJIDs))
+	updated := 0
+	failed := 0
+
+	for _, raw := range req.ChatJIDs {
+		jidStr := strings.TrimSpace(raw)
+		if jidStr == "" || seen[jidStr] {
+			continue
+		}
+		seen[jidStr] = true
+
+		var err error
+		switch action {
+		case "archive":
+			err = m.meta.SetChatArchived(accID, jidStr, true)
+		case "unarchive":
+			err = m.meta.SetChatArchived(accID, jidStr, false)
+		case "mark_read":
+			err = m.meta.MarkChatRead(accID, jidStr)
+		case "mark_unread":
+			err = m.meta.SetChatReadState(accID, jidStr, false)
+		case "delete":
+			err = m.meta.DeleteChat(accID, jidStr)
+		}
+		if err != nil {
+			failed++
+			continue
+		}
+		updated++
+		validJIDs = append(validJIDs, jidStr)
+	}
+
+	m.mu.RLock()
+	cli := m.client
+	m.mu.RUnlock()
+	if cli != nil && cli.IsConnected() && cli.IsLoggedIn() && len(validJIDs) > 0 {
+		go func(jids []string, act string) {
+			for idx, js := range jids {
+				parsed, perr := types.ParseJID(js)
+				if perr != nil {
+					continue
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				switch act {
+				case "archive":
+					_ = cli.SendAppState(ctx, appstate.BuildArchive(parsed, true, time.Time{}, nil))
+				case "unarchive":
+					_ = cli.SendAppState(ctx, appstate.BuildArchive(parsed, false, time.Time{}, nil))
+				case "mark_read":
+					_ = cli.SendAppState(ctx, appstate.BuildMarkChatAsRead(parsed, true, time.Time{}, nil))
+				case "mark_unread":
+					_ = cli.SendAppState(ctx, appstate.BuildMarkChatAsRead(parsed, false, time.Time{}, nil))
+				case "delete":
+					_ = cli.SendAppState(ctx, appstate.BuildDeleteChat(parsed, time.Time{}, nil, false))
+				}
+				cancel()
+				if idx+1 < len(jids) {
+					time.Sleep(150 * time.Millisecond)
+				}
+			}
+		}(validJIDs, action)
+	}
+
+	m.broadcastChatsSynced("bulk_" + action)
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"ok":         true,
+		"account_id": accID,
+		"action":     action,
+		"updated":    updated,
+		"failed":     failed,
+	})
+}
+
 func (m *BridgeManager) handleChatByJID(w http.ResponseWriter, r *http.Request) {
 	if !m.checkAPIKey(r, false) {
 		writeJSON(w, http.StatusUnauthorized, map[string]interface{}{"ok": false, "details": "Invalid or missing API Key"})
@@ -369,6 +474,62 @@ func (m *BridgeManager) handleChatByJID(w http.ResponseWriter, r *http.Request) 
 		w.Header().Set("Cache-Control", "private, max-age=3600")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(data)
+	case "unread":
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if err := m.meta.SetChatReadState(m.AccountID(), chatJID, false); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"ok": false, "details": err.Error()})
+			return
+		}
+		m.mu.RLock()
+		cli := m.client
+		m.mu.RUnlock()
+		if cli != nil && cli.IsConnected() && cli.IsLoggedIn() {
+			if parsed, perr := types.ParseJID(chatJID); perr == nil {
+				go func(j types.JID) {
+					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+					defer cancel()
+					_ = cli.SendAppState(ctx, appstate.BuildMarkChatAsRead(j, false, time.Time{}, nil))
+				}(parsed)
+			}
+		}
+		m.broadcastChatsSynced("unread_api")
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"ok":         true,
+			"account_id": m.AccountID(),
+			"chat_jid":   chatJID,
+			"unread":     true,
+		})
+	case "delete":
+		if r.Method != http.MethodPost && r.Method != http.MethodDelete {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if err := m.meta.DeleteChat(m.AccountID(), chatJID); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"ok": false, "details": err.Error()})
+			return
+		}
+		m.mu.RLock()
+		cli := m.client
+		m.mu.RUnlock()
+		if cli != nil && cli.IsConnected() && cli.IsLoggedIn() {
+			if parsed, perr := types.ParseJID(chatJID); perr == nil {
+				go func(j types.JID) {
+					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+					defer cancel()
+					_ = cli.SendAppState(ctx, appstate.BuildDeleteChat(j, time.Time{}, nil, false))
+				}(parsed)
+			}
+		}
+		m.broadcastChatsSynced("delete_api")
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"ok":         true,
+			"account_id": m.AccountID(),
+			"chat_jid":   chatJID,
+			"deleted":    true,
+		})
 	default:
 		writeJSON(w, http.StatusNotFound, map[string]interface{}{"ok": false, "details": "unknown chat endpoint"})
 	}

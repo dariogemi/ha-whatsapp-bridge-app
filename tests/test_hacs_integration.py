@@ -94,7 +94,7 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertTrue(data["config_flow"])
         self.assertEqual(data["requirements"], [])
         self.assertEqual(data["iot_class"], "local_push")
-        self.assertEqual(data["version"], "2.5.0")
+        self.assertEqual(data["version"], "2.6.0")
         self.assertIn("messaging_notifications.chat_apps", data.get("categories", []))
         self.assertEqual(data.get("dependencies"), ["frontend", "http", "websocket_api"])
 
@@ -580,6 +580,43 @@ class TestClientAPIAndAssistBridge(unittest.TestCase):
         res_miss = asyncio.run(client_miss.async_get_chat_avatar_data_url("15550199999@s.whatsapp.net"))
         self.assertFalse(res_miss["ok"])
         self.assertTrue(res_miss["not_found"])
+
+    def test_bulk_chats_action(self) -> None:
+        class _FakeResp:
+            def __init__(self, body):
+                self.status = 200
+                self.headers = {}
+                self._body = body
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def json(self, content_type=None):
+                return self._body
+
+            async def text(self):
+                return json.dumps(self._body)
+
+        class _FakeSession:
+            def __init__(self):
+                self.calls = []
+
+            def request(self, method, url, **kwargs):
+                self.calls.append((method, url, kwargs))
+                return _FakeResp({"ok": True, "action": "archive", "updated": 2, "failed": 0})
+
+        sess = _FakeSession()
+        client = self.api.WhatsAppStudioClient(sess, "http://127.0.0.1:8765")
+        res = asyncio.run(
+            client.async_bulk_chats_action(["15550191111@s.whatsapp.net", "1203630001@g.us"], "archive")
+        )
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["updated"], 2)
+        self.assertTrue(sess.calls[-1][1].endswith("/api/chats/bulk"))
+        self.assertEqual(sess.calls[-1][2]["json"]["action"], "archive")
 
 
 if __name__ == "__main__":

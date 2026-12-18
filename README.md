@@ -42,7 +42,7 @@ This repository (`dariogemi/ha-whatsapp-bridge-app`) includes **both** component
 
 ---
 
-## Full-Screen WhatsApp Web Inside Home Assistant (`v2.5.0`)
+## Full-Screen WhatsApp Web Inside Home Assistant (`v2.6.0`)
 
 Turn any Home Assistant view — or open the **💬 Chats** tab built directly into the App's sidebar Ingress panel — into a live **WhatsApp Web** interface (`custom:whatsapp-studio-chat-card` bundled with the HACS/Marketplace integration, or standalone inside the App):
 
@@ -51,7 +51,7 @@ Turn any Home Assistant view — or open the **💬 Chats** tab built directly i
 </div>
 
 - **Pixel-Fitted Viewport:** Expands seamlessly below Home Assistant's top bar and right of the sidebar (adapts live to sidebar collapse, mobile drawers, and Dashboard Edit Mode).
-- **1:1 Chats, Avatars, WhatsApp Lists, Pinned & Archived Parity:** Displays circular contact & group profile photos, active conversations in strict newest-first chronological order, custom WhatsApp Lists & `⭐ Favoritos` chips with counts, `📌` pinned ordering, an **📥 Archived** folder, instant **Contacts & Groups** search, sync/refresh status toasts, and 1-click Pin/Archive & `🔄` Sync.
+- **1:1 Chats, Avatars, Bulk Selection & Horizontally Scrollable Lists:** Displays circular contact & group profile photos, active conversations in strict newest-first chronological order, a horizontally scrollable **WhatsApp Lists & `⭐ Favoritos`** chip bar (`‹` / `›` + wheel + touch), `☑️` multi-select toolbar (**Select All, Archive, Unarchive, Read, Unread, Delete**), and 1-click Pin/Archive & `🔄` Sync.
 - **Multi-Account, Voice Notes (PTT) & Live Media Cache:** Switch WhatsApp numbers in the header, listen to inbound & outbound voice notes with `1x / 1.5x / 2x` speed controls (including Safari/iOS MP3 fallback and zero-config private caching), record microphone voice notes with live preview & automatic Ogg Opus PTT transcoding, inspect camera snapshots/videos inline, react with emojis, and launch interactive polls — all proxied securely over Home Assistant WebSocket (works remotely via Nabu Casa without exposing your bridge API key).
 
 ---
@@ -94,7 +94,7 @@ Most WhatsApp gateways for Home Assistant wrap **headless Chromium** or heavy **
 | [**Full-Screen WhatsApp Card**](docs/WHATSAPP_DASHBOARD.md) | 1-step `type: panel` View YAML, card options, dark/light/auto themes, troubleshooting |
 | [**Automation Examples**](docs/EXAMPLES.md) | Disappearing camera alerts, multi-recipient alerts, interactive polls, Assist, `!wa-*` admin commands |
 | [**Docker Standalone Guide**](docs/DOCKER_STANDALONE.md) | [`docker-compose.yml`](docker-compose.yml) & full `WA_*` environment variable reference for HA Container/Core |
-| [**Add-on Docs & Changelog**](whatsapp_bridge/CHANGELOG.md) | Release history (`v2.5.0`) and Supervisor add-on details |
+| [**Add-on Docs & Changelog**](whatsapp_bridge/CHANGELOG.md) | Release history (`v2.6.0`) and Supervisor add-on details |
 
 ---
 
@@ -168,7 +168,7 @@ Import any ready-to-use automation directly into Home Assistant:
 ---
 
 <details>
-<summary><strong>Advanced: REST API & Legacy <code>rest_command</code> YAML Reference (v2.5.0)</strong></summary>
+<summary><strong>Advanced: REST API & Legacy <code>rest_command</code> YAML Reference (v2.6.0)</strong></summary>
 
 > Interactive OpenAPI 3.0.3 schema available live at `GET /api/openapi.json` and inside the **Configuración & API** tab.
 

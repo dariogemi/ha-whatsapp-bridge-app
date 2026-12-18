@@ -21,13 +21,19 @@ blueprint:
       default: "status"
       selector:
         text:
+    allow_own_messages:
+      name: Allow Own Account Messages in Groups
+      description: Enable if testing or invoking from the same WhatsApp number linked to the bridge (requires detect_own_messages enabled in the App).
+      default: false
+      selector:
+        boolean:
     react_emoji:
       name: Acknowledgment Emoji (blank = skip)
       default: "✅"
       selector:
         text:
     confirmation_message:
-      name: Reply Message
+      name: Reply Message (blank = skip)
       default: "Command executed by Home Assistant."
       selector:
         text:
@@ -43,7 +49,9 @@ variables:
   req_number: !input from_number
   req_group: !input from_group
   req_keyword: !input keyword
+  allow_own: !input allow_own_messages
   emoji_val: !input react_emoji
+  confirm_msg: !input confirmation_message
 
 trigger:
   - platform: event
@@ -53,10 +61,10 @@ condition:
   - condition: template
     value_template: >
       {% set d = trigger.event.data %}
-      {% set ok_from = (req_number == '') or (req_number | replace('+', '') in (d.sender | default(''))) %}
+      {% set ok_from = (req_number == '') or (req_number | replace('+', '') in (d.sender | default('') | string)) or (allow_own and (d.from_me | default(false)) and (d.is_group | default(false))) %}
       {% set ok_grp = (req_group == '') or ((d.chat_name | default('') | lower) == (req_group | lower)) %}
       {% set ok_kw = (req_keyword | lower) in (d.body | default('') | lower) %}
-      {{ (not d.from_me) and ok_from and ok_grp and ok_kw }}
+      {{ (allow_own or (not d.from_me)) and ok_from and ok_grp and ok_kw }}
 
 action:
   - if:
@@ -72,8 +80,12 @@ action:
   - choose: []
     default: !input actions
 
-  - action: whatsapp_studio.send_message
-    data:
-      recipient: "{{ trigger.event.data.from }}"
-      message: !input confirmation_message
-      reply_to: "{{ trigger.event.data.message_id }}"
+  - if:
+      - condition: template
+        value_template: "{{ confirm_msg | trim != '' }}"
+    then:
+      - action: whatsapp_studio.send_message
+        data:
+          recipient: "{{ trigger.event.data.from }}"
+          message: "{{ confirm_msg }}"
+          reply_to: "{{ trigger.event.data.message_id }}"

@@ -1000,3 +1000,84 @@ func TestMediaAvailableFlagFavoritesListsAndAvatarEndpoint(t *testing.T) {
 		t.Fatalf("expected 404 after invalidateAvatarCache, got %d", wCleared.Code)
 	}
 }
+
+func TestBulkChatActionsEndpoint(t *testing.T) {
+	storeDir := t.TempDir()
+	ms, err := OpenMetaStore(filepath.Join(storeDir, "bridge_meta.db"))
+	if err != nil {
+		t.Fatalf("OpenMetaStore failed: %v", err)
+	}
+	defer ms.Close()
+
+	j1 := "15550191111@s.whatsapp.net"
+	j2 := "120363000000000001@g.us"
+	_ = ms.UpsertChatMessage(StoredChatMessage{AccountID: "default", MessageID: "B1", ChatJID: j1, Body: "Hi 1", Timestamp: 100})
+	_ = ms.UpsertChatMessage(StoredChatMessage{AccountID: "default", MessageID: "B2", ChatJID: j2, Body: "Hi 2", Timestamp: 200, IsGroup: true})
+
+	cfg := defaultConfig()
+	mgr := NewBridgeManager(cfg, "", false, storeDir, ms)
+	defer mgr.Close()
+	mux := mgr.buildMux()
+
+	doBulk := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/chats/bulk", bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		return w
+	}
+
+	// Invalid action & empty chat_jids -> 400
+	if w := doBulk(`{"chat_jids":["15550191111@s.whatsapp.net"],"action":"explode"}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on invalid bulk action, got %d", w.Code)
+	}
+	if w := doBulk(`{"chat_jids":[],"action":"archive"}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on empty chat_jids, got %d", w.Code)
+	}
+
+	// Archive both
+	if w := doBulk(`{"chat_jids":["` + j1 + `","` + j2 + `"],"action":"archive"}`); w.Code != http.StatusOK {
+		t.Fatalf("expected 200 on bulk archive, got %d: %s", w.Code, w.Body.String())
+	}
+	if cnt := ms.CountArchivedChats("default"); cnt != 2 {
+		t.Fatalf("expected 2 archived chats, got %d", cnt)
+	}
+
+	// Unarchive j1
+	if w := doBulk(`{"chat_jids":["` + j1 + `"],"action":"unarchive"}`); w.Code != http.StatusOK {
+		t.Fatalf("expected 200 on bulk unarchive, got %d", w.Code)
+	}
+	if cnt := ms.CountArchivedChats("default"); cnt != 1 {
+		t.Fatalf("expected 1 archived chat remaining, got %d", cnt)
+	}
+
+	// Mark unread then read
+	if w := doBulk(`{"chat_jids":["` + j1 + `"],"action":"mark_unread"}`); w.Code != http.StatusOK {
+		t.Fatalf("expected 200 on mark_unread, got %d", w.Code)
+	}
+	chats1, _ := ms.ListChats("default", 10)
+	for _, c := range chats1 {
+		if c.ChatJID == j1 && !c.MarkedUnread {
+			t.Fatalf("expected MarkedUnread=true on %s", j1)
+		}
+	}
+	if w := doBulk(`{"chat_jids":["` + j1 + `"],"action":"mark_read"}`); w.Code != http.StatusOK {
+		t.Fatalf("expected 200 on mark_read, got %d", w.Code)
+	}
+	chats2, _ := ms.ListChats("default", 10)
+	for _, c := range chats2 {
+		if c.ChatJID == j1 && (c.MarkedUnread || c.UnreadCount != 0) {
+			t.Fatalf("expected read state cleared on %s, got %+v", j1, c)
+		}
+	}
+
+	// Delete j1 removes chat + messages
+	if w := doBulk(`{"chat_jids":["` + j1 + `"],"action":"delete"}`); w.Code != http.StatusOK {
+		t.Fatalf("expected 200 on bulk delete, got %d", w.Code)
+	}
+	msgsAfter, _ := ms.ListChatMessages("default", j1, 10, 0)
+	chatsAfter, _ := ms.ListChats("default", 10)
+	if len(msgsAfter) != 0 || len(chatsAfter) != 1 || chatsAfter[0].ChatJID != j2 {
+		t.Fatalf("expected %s completely deleted, msgs=%d chats=%+v", j1, len(msgsAfter), chatsAfter)
+	}
+}

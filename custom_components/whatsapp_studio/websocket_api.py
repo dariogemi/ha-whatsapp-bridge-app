@@ -48,6 +48,7 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_mark_read)
     websocket_api.async_register_command(hass, ws_get_media)
     websocket_api.async_register_command(hass, ws_get_avatar)
+    websocket_api.async_register_command(hass, ws_bulk_chats)
 
 
 @websocket_api.websocket_command(
@@ -397,6 +398,36 @@ async def ws_get_avatar(
         return
     try:
         res = await coord.client.async_get_chat_avatar_data_url(msg["chat_jid"])
+        connection.send_result(msg["id"], res)
+    except BridgeAPIError as err:
+        connection.send_error(msg["id"], "bridge_error", str(err))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "whatsapp_studio/bulk_chats",
+        vol.Optional("entry_id"): str,
+        vol.Required("chat_jids"): [str],
+        vol.Required("action"): vol.In(
+            ["archive", "unarchive", "mark_read", "mark_unread", "delete"]
+        ),
+    }
+)
+@websocket_api.async_response
+async def ws_bulk_chats(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    coord = _resolve_coord(hass, msg.get("entry_id"))
+    if coord is None:
+        connection.send_error(msg["id"], "not_found", "No WhatsApp Bridge Studio instance configured.")
+        return
+    try:
+        res = await coord.client.async_bulk_chats_action(
+            list(msg.get("chat_jids") or []),
+            str(msg["action"]),
+        )
         connection.send_result(msg["id"], res)
     except BridgeAPIError as err:
         connection.send_error(msg["id"], "bridge_error", str(err))

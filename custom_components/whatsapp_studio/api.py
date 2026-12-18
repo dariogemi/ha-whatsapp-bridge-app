@@ -211,6 +211,16 @@ class WhatsAppStudioClient:
             timeout_sec=15,
         )
 
+    async def async_bulk_chats_action(
+        self, chat_jids: list[str], action: str
+    ) -> dict[str, Any]:
+        return await self._request(
+            "POST",
+            "/api/chats/bulk",
+            payload={"chat_jids": list(chat_jids), "action": str(action)},
+            timeout_sec=25,
+        )
+
     async def async_get_chat_messages(
         self, chat_jid: str, limit: int = 50, before: int = 0
     ) -> dict[str, Any]:
