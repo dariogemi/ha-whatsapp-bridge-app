@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	bridgeVersion          = "2.6.0"
+	bridgeVersion          = "2.6.1"
 	defaultAccountID       = "default"
 	supervisorIngressIP    = "172.30.32.2"
 	maxDownloadBytes       = 50 * 1024 * 1024 // 50 MB outbound media_url

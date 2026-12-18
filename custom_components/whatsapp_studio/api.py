@@ -185,7 +185,7 @@ class WhatsAppStudioClient:
     async def async_send_presence(self, payload: dict[str, Any]) -> dict[str, Any]:
         return await self._request("POST", "/api/presence", payload=payload, timeout_sec=10)
 
-    async def async_get_chats(self, limit: int = 250) -> dict[str, Any]:
+    async def async_get_chats(self, limit: int = 500) -> dict[str, Any]:
         return await self._request("GET", "/api/chats", params={"limit": str(limit)}, timeout_sec=20)
 
     async def async_sync_chats(self, full_sync: bool = True) -> dict[str, Any]:

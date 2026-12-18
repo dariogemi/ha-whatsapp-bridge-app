@@ -94,7 +94,7 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertTrue(data["config_flow"])
         self.assertEqual(data["requirements"], [])
         self.assertEqual(data["iot_class"], "local_push")
-        self.assertEqual(data["version"], "2.6.0")
+        self.assertEqual(data["version"], "2.6.1")
         self.assertIn("messaging_notifications.chat_apps", data.get("categories", []))
         self.assertEqual(data.get("dependencies"), ["frontend", "http", "websocket_api"])
 
@@ -110,6 +110,8 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertIn("whatsapp_studio/sync_chats", src)
         self.assertIn("whatsapp_studio/archive_chat", src)
         self.assertIn("whatsapp_studio/pin_chat", src)
+        self.assertIn('this._filter.startsWith("list:")', src)
+        self.assertIn("limit: 500", src)
         if node := shutil.which("node"):
             subprocess.run([node, "--check", str(card_js)], check=True)
 
@@ -119,8 +121,9 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         src = ui_html.read_text(encoding="utf-8")
         self.assertIn('id="tab-chats"', src)
         self.assertIn('data-tab="chats"', src)
-        self.assertIn("./api/chats", src)
+        self.assertIn("./api/chats?limit=500", src)
         self.assertIn("./api/chats/sync", src)
+        self.assertIn("CHAT_FILTER.startsWith('list:')", src)
         match = re.search(r"<script>([\s\S]*)</script>", src)
         self.assertIsNotNone(match, "missing inline <script> in index.html")
         if node := shutil.which("node"):

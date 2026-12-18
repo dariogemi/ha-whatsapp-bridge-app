@@ -86,7 +86,7 @@ def ws_list_instances(
     {
         vol.Required("type"): "whatsapp_studio/chats",
         vol.Optional("entry_id"): str,
-        vol.Optional("limit", default=250): int,
+        vol.Optional("limit", default=500): int,
     }
 )
 @websocket_api.async_response
@@ -100,7 +100,7 @@ async def ws_list_chats(
         connection.send_error(msg["id"], "not_found", "No WhatsApp Bridge Studio instance configured.")
         return
     try:
-        res = await coord.client.async_get_chats(limit=int(msg.get("limit", 250)))
+        res = await coord.client.async_get_chats(limit=int(msg.get("limit", 500)))
         connection.send_result(
             msg["id"],
             {

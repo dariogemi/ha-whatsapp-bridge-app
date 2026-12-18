@@ -100,11 +100,43 @@ func (m *BridgeManager) broadcastChatsSynced(source string) {
 	}
 }
 
+func (m *BridgeManager) persistLIDPair(ctx context.Context, cli *whatsmeow.Client, rawLID, rawPN string) {
+	lidStr := strings.TrimSpace(rawLID)
+	pnStr := strings.TrimSpace(rawPN)
+	if lidStr == "" || pnStr == "" {
+		return
+	}
+	lid, lerr := types.ParseJID(lidStr)
+	pn, perr := types.ParseJID(pnStr)
+	if lerr != nil || perr != nil {
+		return
+	}
+	if (lid.Server != types.HiddenUserServer && lid.Server != types.HostedLIDServer) || pn.Server != types.DefaultUserServer || pn.User == "" {
+		return
+	}
+	lidNonAD := lid.ToNonAD()
+	pnNonAD := pn.ToNonAD()
+	if cli != nil && cli.Store != nil && cli.Store.LIDs != nil {
+		_ = cli.Store.LIDs.PutLIDMapping(ctx, lidNonAD, pnNonAD)
+	}
+	if m.meta != nil {
+		_ = m.meta.MergeChatJID(m.AccountID(), lidNonAD.String(), pnNonAD.String())
+	}
+}
+
 func (m *BridgeManager) handleHistorySync(cli *whatsmeow.Client, evt *events.HistorySync) {
 	if evt == nil || evt.Data == nil || m.meta == nil {
 		return
 	}
 	ctx := context.Background()
+
+	// Persist PhoneNumberToLID mappings from history sync first so subsequent lookups resolve cleanly
+	for _, mp := range evt.Data.GetPhoneNumberToLidMappings() {
+		if mp == nil {
+			continue
+		}
+		m.persistLIDPair(ctx, cli, mp.GetLidJID(), mp.GetPnJID())
+	}
 
 	// Import pushnames for individual contacts
 	for _, pn := range evt.Data.GetPushnames() {
@@ -128,6 +160,9 @@ func (m *BridgeManager) handleHistorySync(cli *whatsmeow.Client, evt *events.His
 		if conv == nil {
 			continue
 		}
+		m.persistLIDPair(ctx, cli, conv.GetLidJID(), conv.GetPnJID())
+		m.persistLIDPair(ctx, cli, conv.GetID(), conv.GetPnJID())
+		m.persistLIDPair(ctx, cli, conv.GetLidJID(), conv.GetID())
 		chatJID := normalizeChatJID(ctx, cli, conv.GetID(), conv.GetPnJID())
 		if chatJID.IsEmpty() {
 			continue
@@ -306,6 +341,9 @@ func (m *BridgeManager) handleContactEvent(cli *whatsmeow.Client, evt *events.Co
 		return
 	}
 	ctx := context.Background()
+	m.persistLIDPair(ctx, cli, evt.Action.GetLidJID(), evt.JID.String())
+	m.persistLIDPair(ctx, cli, evt.JID.String(), evt.Action.GetPnJID())
+	m.persistLIDPair(ctx, cli, evt.Action.GetLidJID(), evt.Action.GetPnJID())
 	jid := normalizeChatJID(ctx, cli, evt.JID.String(), evt.Action.GetPnJID())
 	if jid.IsEmpty() {
 		return
@@ -340,10 +378,12 @@ func (m *BridgeManager) handleLabelEditEvent(evt *events.LabelEdit) {
 			name = "Comunidades"
 		case "CHANNELS":
 			name = "Canales"
-		case "UNREAD", "GROUPS", "ONE_ON_ONE", "ARCHIVED", "NONE":
-			// Fixed UI tabs or empty system presets should not clutter chips with raw numeric IDs
-			isActive = false
 		}
+	}
+	switch listType {
+	case "UNREAD", "GROUPS", "ONE_ON_ONE", "ARCHIVED", "NONE":
+		// Fixed UI tabs or system presets (even localized like "No leídos" / "Grupos") should not duplicate built-in chips
+		isActive = false
 	}
 	_ = m.meta.UpsertChatList(StoredChatList{
 		AccountID:  m.AccountID(),
@@ -389,6 +429,19 @@ func (m *BridgeManager) handleRawAppStateEvent(cli *whatsmeow.Client, evt *event
 			}
 		}
 		_ = m.meta.ReplaceChatListMembers(m.AccountID(), "favorites", jids)
+		for _, cj := range jids {
+			if parsed, perr := types.ParseJID(cj); perr == nil && !parsed.IsEmpty() {
+				var disp string
+				if parsed.Server == types.GroupServer || parsed.Server == types.NewsletterServer {
+					disp = m.resolveChatName(ctx, parsed)
+				} else {
+					disp = resolveContactDisplayName(ctx, cli, parsed)
+				}
+				if disp != "" {
+					_ = m.meta.UpdateChatName(m.AccountID(), parsed.String(), disp, true)
+				}
+			}
+		}
 		m.broadcastChatsSynced("favorites")
 	}
 	if reord := evt.GetLabelReorderingAction(); reord != nil && len(reord.GetSortedLabelIDs()) > 0 {
@@ -401,14 +454,52 @@ func (m *BridgeManager) handleLabelAssociationChatEvent(cli *whatsmeow.Client, e
 	if evt == nil || evt.Action == nil || m.meta == nil || strings.TrimSpace(evt.LabelID) == "" {
 		return
 	}
-	jid := normalizeChatJID(context.Background(), cli, evt.JID.String(), "")
+	ctx := context.Background()
+	jid := normalizeChatJID(ctx, cli, evt.JID.String(), "")
 	if jid.IsEmpty() {
 		return
 	}
-	_ = m.meta.SetChatListMember(m.AccountID(), evt.LabelID, jid.String(), evt.Action.GetLabeled())
+	labeled := evt.Action.GetLabeled()
+	_ = m.meta.SetChatListMember(m.AccountID(), evt.LabelID, jid.String(), labeled)
+	if labeled {
+		var disp string
+		if jid.Server == types.GroupServer || jid.Server == types.NewsletterServer {
+			disp = m.resolveChatName(ctx, jid)
+		} else {
+			disp = resolveContactDisplayName(ctx, cli, jid)
+		}
+		if disp != "" {
+			_ = m.meta.UpdateChatName(m.AccountID(), jid.String(), disp, true)
+		}
+	}
 	if !evt.FromFullSync {
 		m.broadcastChatsSynced("label_association")
 	}
+}
+
+func (m *BridgeManager) ReconcileLIDMappings(ctx context.Context, cli *whatsmeow.Client) int {
+	if m.meta == nil || cli == nil || cli.Store == nil || cli.Store.LIDs == nil {
+		return 0
+	}
+	lidJIDs, err := m.meta.ListLIDChatJIDs(m.AccountID())
+	if err != nil || len(lidJIDs) == 0 {
+		return 0
+	}
+	merged := 0
+	for _, raw := range lidJIDs {
+		parsed, perr := types.ParseJID(raw)
+		if perr != nil {
+			continue
+		}
+		pn, lerr := cli.Store.LIDs.GetPNForLID(ctx, parsed)
+		if lerr != nil || pn.Server != types.DefaultUserServer || pn.User == "" {
+			continue
+		}
+		if m.meta.MergeChatJID(m.AccountID(), raw, pn.ToNonAD().String()) == nil {
+			merged++
+		}
+	}
+	return merged
 }
 
 func (m *BridgeManager) SyncAppStateAndContacts(ctx context.Context, fullSync bool) (int, int, error) {
@@ -435,8 +526,17 @@ func (m *BridgeManager) SyncAppStateAndContacts(ctx context.Context, fullSync bo
 		}
 	}
 
+	// Reconcile any @lid chat or list-member rows whose PN mapping is now known
+	m.ReconcileLIDMappings(ctx, cli)
+
 	// Refresh groups cache so group names resolve cleanly
-	_, _ = m.ListGroups(ctx, false)
+	if groups, gErr := m.ListGroups(ctx, false); gErr == nil && m.meta != nil {
+		for _, g := range groups {
+			if strings.TrimSpace(g.Name) != "" {
+				_ = m.meta.UpdateChatName(m.AccountID(), g.JID, g.Name, false)
+			}
+		}
+	}
 
 	// Populate individual 1:1 contacts from whatsmeow's local store
 	if m.meta != nil && cli.Store != nil && cli.Store.Contacts != nil {
@@ -447,18 +547,25 @@ func (m *BridgeManager) SyncAppStateAndContacts(ctx context.Context, fullSync bo
 			}
 			for rawJID, info := range contacts {
 				jid := normalizeChatJID(ctx, cli, rawJID.String(), "")
-				if jid.IsEmpty() || jid.Server != types.DefaultUserServer || (ownUser != "" && jid.User == ownUser) {
+				if jid.IsEmpty() || (ownUser != "" && jid.User == ownUser) {
 					continue
 				}
 				name := firstNonEmpty(info.FullName, info.FirstName, info.BusinessName, info.PushName)
-				if name != "" {
+				if name == "" {
+					continue
+				}
+				if jid.Server == types.DefaultUserServer || jid.Server == types.HiddenUserServer || jid.Server == types.HostedLIDServer {
 					_ = m.meta.UpdateChatName(m.AccountID(), jid.String(), name, false)
+				}
+				rawNonAD := rawJID.ToNonAD()
+				if rawNonAD.String() != jid.String() && (rawNonAD.Server == types.HiddenUserServer || rawNonAD.Server == types.HostedLIDServer) {
+					_ = m.meta.UpdateChatName(m.AccountID(), rawNonAD.String(), name, false)
 				}
 			}
 		}
 	}
 
-	chats, _ := m.meta.ListChats(m.AccountID(), 1000)
+	chats, _ := m.meta.ListChats(m.AccountID(), 500)
 	lists, _ := m.meta.ListChatLists(m.AccountID())
 	m.broadcastChatsSynced("manual_sync")
 	return len(chats), len(lists), nil
@@ -469,11 +576,15 @@ func (m *BridgeManager) autoSyncOnConnect() {
 	if !m.IsConnected() {
 		return
 	}
-	fullSync := m.meta != nil && !m.meta.HasChatLists(m.AccountID())
+	syncSchemaKey := "appstate_list_sync_v:" + m.AccountID()
+	fullSync := m.meta != nil && (!m.meta.HasChatLists(m.AccountID()) || m.meta.GetMetaKV(syncSchemaKey) != "2.6.1")
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 	chatsCnt, listsCnt, err := m.SyncAppStateAndContacts(ctx, fullSync)
 	if err == nil {
+		if m.meta != nil {
+			_ = m.meta.SetMetaKV(syncSchemaKey, "2.6.1")
+		}
 		archivedCount := 0
 		var listNames []string
 		if m.meta != nil {
@@ -481,7 +592,7 @@ func (m *BridgeManager) autoSyncOnConnect() {
 			if activeLists, lerr := m.meta.ListChatLists(m.AccountID()); lerr == nil {
 				for _, l := range activeLists {
 					if strings.TrimSpace(l.Name) != "" {
-						listNames = append(listNames, l.Name)
+						listNames = append(listNames, fmt.Sprintf("%s(%d)", l.Name, l.Count))
 					}
 				}
 			}

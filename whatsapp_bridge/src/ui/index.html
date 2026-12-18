@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WhatsApp Bridge Studio · Panel de Control v2.6.0</title>
+  <title>WhatsApp Bridge Studio · Panel de Control v2.6.1</title>
   <style>
     :root {
       --bg: #070a13;
@@ -767,7 +767,7 @@
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-12.5 7.5L3 20.5l1.6-5.2A8.5 8.5 0 1 1 21 11.5z"/></svg>
         </div>
         <div>
-          <h1>WhatsApp Bridge Studio <span style="font-size:0.78rem;color:var(--muted);font-weight:400;" id="verBadge">v2.6.0</span></h1>
+          <h1>WhatsApp Bridge Studio <span style="font-size:0.78rem;color:var(--muted);font-weight:400;" id="verBadge">v2.6.1</span></h1>
           <p id="subInfo">Cargando estado del servicio...</p>
         </div>
       </div>
@@ -1862,6 +1862,13 @@
 
       const rightMeta = document.createElement('span');
       rightMeta.style.cssText = 'display:inline-flex; align-items:center; gap:4px; flex-shrink:0;';
+      if (c.archived && !SHOW_ARCHIVED) {
+        const archEl = document.createElement('span');
+        archEl.textContent = '📥';
+        archEl.style.fontSize = '0.72rem';
+        archEl.title = 'Archivado';
+        rightMeta.appendChild(archEl);
+      }
       if (c.pinned) {
         const pinEl = document.createElement('span');
         pinEl.textContent = '📌';
@@ -1992,7 +1999,7 @@
         if (SHOW_ARCHIVED) {
           if (!c.archived) return false;
         } else {
-          if (c.archived && !q) return false;
+          if (c.archived && !q && !CHAT_FILTER.startsWith('list:')) return false;
           if (CHAT_FILTER === 'unread' && !(Number(c.unread_count || 0) > 0 || c.marked_unread)) return false;
           if (CHAT_FILTER === 'direct' && (c.is_group || c.is_channel)) return false;
           if (CHAT_FILTER === 'groups' && !c.is_group && !c.is_channel) return false;
@@ -2067,7 +2074,7 @@
 
     async function loadChats(silent = false) {
       try {
-        const res = await apiFetch('./api/chats?limit=250');
+        const res = await apiFetch('./api/chats?limit=500');
         if (!res.ok) return;
         const data = await res.json();
         CHATS_LIST = data.chats || [];

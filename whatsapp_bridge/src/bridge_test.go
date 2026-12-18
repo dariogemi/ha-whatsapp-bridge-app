@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -627,9 +628,9 @@ func TestChatListsPinnedAndArchivedMetaStoreAndAPI(t *testing.T) {
 	if len(resp.Chats[0].ListIDs) != 1 || resp.Chats[0].ListIDs[0] != "fav_1" {
 		t.Fatalf("expected dmJID to belong to fav_1, got %+v", resp.Chats[0].ListIDs)
 	}
-	// List count should exclude archived chats (1 instead of 2)
-	if len(resp.Lists) != 1 || resp.Lists[0].Count != 1 {
-		t.Fatalf("expected 1 active list with non-archived count=1, got %+v", resp.Lists)
+	// List count should include all members (both active and archived) so every member renders when filtering
+	if len(resp.Lists) != 1 || resp.Lists[0].Count != 2 {
+		t.Fatalf("expected 1 active list with total count=2, got %+v", resp.Lists)
 	}
 
 	// API unarchive & pin toggles
@@ -1079,5 +1080,120 @@ func TestBulkChatActionsEndpoint(t *testing.T) {
 	chatsAfter, _ := ms.ListChats("default", 10)
 	if len(msgsAfter) != 0 || len(chatsAfter) != 1 || chatsAfter[0].ChatJID != j2 {
 		t.Fatalf("expected %s completely deleted, msgs=%d chats=%+v", j1, len(msgsAfter), chatsAfter)
+	}
+}
+
+func TestListMembersEnsureChatsLIDMergeAndArchivedVisibility(t *testing.T) {
+	storeDir := t.TempDir()
+	ms, err := OpenMetaStore(filepath.Join(storeDir, "bridge_meta.db"))
+	if err != nil {
+		t.Fatalf("OpenMetaStore failed: %v", err)
+	}
+
+	cfg := defaultConfig()
+	mgr := NewBridgeManager(cfg, "", true, storeDir, ms)
+	defer mgr.Close()
+
+	// MetaKV round-trip
+	if err := ms.SetMetaKV("appstate_list_sync_v:default", "2.6.1"); err != nil {
+		t.Fatalf("SetMetaKV failed: %v", err)
+	}
+	if got := ms.GetMetaKV("appstate_list_sync_v:default"); got != "2.6.1" {
+		t.Fatalf("expected MetaKV '2.6.1', got %q", got)
+	}
+
+	// Localized system presets (even with non-empty localized names) must stay inactive
+	mgr.handleLabelEditEvent(&events.LabelEdit{
+		LabelID: "sys_unread",
+		Action: &waSyncAction.LabelEditAction{
+			Name: proto.String("No leídos"),
+			Type: waSyncAction.LabelEditAction_UNREAD.Enum(),
+		},
+	})
+	mgr.handleLabelEditEvent(&events.LabelEdit{
+		LabelID: "sys_groups",
+		Action: &waSyncAction.LabelEditAction{
+			Name: proto.String("Grupos"),
+			Type: waSyncAction.LabelEditAction_GROUPS.Enum(),
+		},
+	})
+	mgr.handleLabelEditEvent(&events.LabelEdit{
+		LabelID: "20",
+		Action: &waSyncAction.LabelEditAction{
+			Name: proto.String("Trabajo"),
+			Type: waSyncAction.LabelEditAction_CUSTOM.Enum(),
+		},
+	})
+
+	// Populate 10 list members:
+	// 1-3: active chats, 4-7: archived chats, 8-9: zero-history contacts added only via SetChatListMember,
+	// 10: added under @lid and reconciled to PN JID via MergeChatJID.
+	for i := 1; i <= 3; i++ {
+		jid := fmt.Sprintf("155502000%02d@s.whatsapp.net", i)
+		_ = ms.UpsertChatMeta(StoredChat{AccountID: "default", ChatJID: jid, Name: fmt.Sprintf("Work Active %d", i), LastTS: int64(1000 + i)})
+		_ = ms.SetChatListMember("default", "20", jid, true)
+	}
+	for i := 4; i <= 7; i++ {
+		jid := fmt.Sprintf("155502000%02d@s.whatsapp.net", i)
+		_ = ms.UpsertChatMeta(StoredChat{AccountID: "default", ChatJID: jid, Name: fmt.Sprintf("Work Arch %d", i), LastTS: int64(900 + i), Archived: true})
+		_ = ms.SetChatListMember("default", "20", jid, true)
+	}
+	for i := 8; i <= 9; i++ {
+		jid := fmt.Sprintf("155502000%02d@s.whatsapp.net", i)
+		_ = ms.SetChatListMember("default", "20", jid, true)
+	}
+	lidJID := "999888777666@lid"
+	pnJID := "15550200010@s.whatsapp.net"
+	_ = ms.SetChatListMember("default", "20", lidJID, true)
+	if err := ms.MergeChatJID("default", lidJID, pnJID); err != nil {
+		t.Fatalf("MergeChatJID failed: %v", err)
+	}
+	_ = ms.UpdateChatName("default", pnJID, "Work Merged LID", false)
+
+	// Extra non-list active chats so limit=5 would truncate list members without preservation
+	for i := 1; i <= 6; i++ {
+		_ = ms.UpsertChatMeta(StoredChat{
+			AccountID: "default",
+			ChatJID:   fmt.Sprintf("155503000%02d@s.whatsapp.net", i),
+			Name:      fmt.Sprintf("Recent Other %d", i),
+			LastTS:    int64(5000 + i),
+		})
+	}
+
+	mux := mgr.buildMux()
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/chats?limit=5", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 from /api/chats, got %d", w.Code)
+	}
+	var resp struct {
+		OK    bool             `json:"ok"`
+		Chats []StoredChat     `json:"chats"`
+		Lists []StoredChatList `json:"lists"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("invalid json: %v", err)
+	}
+	if len(resp.Lists) != 1 || resp.Lists[0].ListID != "20" || resp.Lists[0].Name != "Trabajo" || resp.Lists[0].Count != 10 {
+		t.Fatalf("expected only Trabajo list with count=10 (system presets hidden), got %+v", resp.Lists)
+	}
+
+	workMembers := 0
+	foundMerged := false
+	for _, c := range resp.Chats {
+		for _, lid := range c.ListIDs {
+			if lid == "20" {
+				workMembers++
+				if c.ChatJID == pnJID {
+					foundMerged = true
+				}
+			}
+		}
+		if c.ChatJID == lidJID {
+			t.Fatalf("expected @lid %s to be merged away", lidJID)
+		}
+	}
+	if workMembers != 10 || !foundMerged {
+		t.Fatalf("expected all 10 Trabajo members (including merged PN %s) returned, got %d", pnJID, workMembers)
 	}
 }

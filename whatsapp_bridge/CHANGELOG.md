@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.6.1 — Complete WhatsApp List Membership, `@lid` Reconciliation & Archived List Visibility
+- **Auto-Create `chats` Rows for List Members & Preserved Limit (`meta_store.go`, `chats.go`):** `SetChatListMember`, `ReplaceChatListMembers`, and SQLite startup migration now ensure every member of a WhatsApp List has a `chats` row, and `ListChats` / `/api/chats` never truncate active list members past the chat limit (raised default limit to `500`).
+- **Show Archived Chats Inside Custom Lists (`whatsapp-studio-chat-card.js`, `ui/index.html`, `meta_store.go`):** List counts and `list:<id>` filter chips now include archived list members (badged with `📥`) instead of hiding them.
+- **`@lid` Contact Merging & Sync AppState Handling (`main.go`, `sync.go`, `meta_store.go`):** Persists PN↔LID mappings from `HistorySync` & `Contact` events, reconciles lingering `@lid` rows via `MergeChatJID`, processes AppState events synchronously inside `FetchAppState`, hides localized system tabs (`"No leídos"`, `"Grupos"`), and runs a one-time full AppState re-sync on `2.6.1` startup.
+
 ## 2.6.0 — Universal Speaker Audio Playback, Bulk Chat Selection & Actions, Scrollable Lists Bar & Keyword Blueprint Upgrade
 - **Universal Speaker Audio Playback (`whatsapp-studio-chat-card.js`, `ui/index.html`):** Routes audio playback through cached MP3 (`?format=mp3`) for consistent speaker output across Chrome, Edge, Safari, iOS, Android, and WebViews, and ensures `<audio>` starts unmuted with audible volume on play.
 - **Bulk Chat Selection & Multi-Action Toolbar (`meta_store.go`, `chats.go`, `main.go`, `openapi.go`, `api.py`, `websocket_api.py`, UIs):** Adds `☑️` multi-select mode with **All / None**, **📥 Archive / 📤 Unarchive**, **✅ Mark Read**, **🔵 Mark Unread**, and **🗑️ Delete** (mirroring to SQLite + WhatsApp AppState via `POST /api/chats/bulk`, `/unread`, `/delete`, and `whatsapp_studio/bulk_chats`).

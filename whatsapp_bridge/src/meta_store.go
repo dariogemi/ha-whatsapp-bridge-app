@@ -181,6 +181,11 @@ func OpenMetaStore(dbPath string) (*MetaStore, error) {
 		UNIQUE(account_id, message_id)
 	);
 	CREATE INDEX IF NOT EXISTS idx_messages_chat_ts ON messages(account_id, chat_jid, timestamp DESC, id DESC);
+
+	CREATE TABLE IF NOT EXISTS meta_kv (
+		key TEXT PRIMARY KEY,
+		value TEXT NOT NULL DEFAULT ''
+	);
 	`
 	if _, err := db.Exec(schema); err != nil {
 		_ = db.Close()
@@ -198,7 +203,14 @@ func OpenMetaStore(dbPath string) (*MetaStore, error) {
 		`UPDATE chats SET pinned_at = pinned_at / 1000 WHERE pinned_at > 1000000000000`,
 		`DELETE FROM chats WHERE last_ts = 0 AND last_message = '' AND pinned = 0 AND archived = 0 AND unread_count = 0 AND marked_unread = 0 AND is_group = 0 AND is_channel = 0 AND NOT EXISTS (SELECT 1 FROM chat_list_members clm WHERE clm.account_id = chats.account_id AND clm.chat_jid = chats.chat_jid)`,
 		`UPDATE chat_lists SET name = 'Favoritos' WHERE list_type = 'FAVORITES' AND TRIM(name) = ''`,
-		`UPDATE chat_lists SET is_active = 0 WHERE TRIM(name) = '' AND list_type IN ('UNREAD', 'GROUPS', 'ONE_ON_ONE', 'ARCHIVED', 'NONE')`,
+		`UPDATE chat_lists SET is_active = 0 WHERE list_type IN ('UNREAD', 'GROUPS', 'ONE_ON_ONE', 'ARCHIVED', 'NONE')`,
+		`INSERT OR IGNORE INTO chats (account_id, chat_jid, is_group, is_channel)
+		 SELECT DISTINCT clm.account_id, clm.chat_jid,
+		        CASE WHEN clm.chat_jid LIKE '%@g.us' THEN 1 ELSE 0 END,
+		        CASE WHEN clm.chat_jid LIKE '%@newsletter' THEN 1 ELSE 0 END
+		 FROM chat_list_members clm
+		 JOIN chat_lists cl ON cl.account_id = clm.account_id AND cl.list_id = clm.list_id
+		 WHERE cl.deleted = 0 AND cl.is_active = 1`,
 	}
 	for _, ddl := range migrations {
 		_, _ = db.Exec(ddl)
@@ -212,6 +224,28 @@ func (s *MetaStore) Close() error {
 		return nil
 	}
 	return s.db.Close()
+}
+
+func (s *MetaStore) GetMetaKV(key string) string {
+	if s == nil || s.db == nil || strings.TrimSpace(key) == "" {
+		return ""
+	}
+	var val string
+	if err := s.db.QueryRow(`SELECT value FROM meta_kv WHERE key = ?`, strings.TrimSpace(key)).Scan(&val); err != nil {
+		return ""
+	}
+	return val
+}
+
+func (s *MetaStore) SetMetaKV(key, value string) error {
+	if s == nil || s.db == nil || strings.TrimSpace(key) == "" {
+		return nil
+	}
+	_, err := s.db.Exec(
+		`INSERT INTO meta_kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		strings.TrimSpace(key), value,
+	)
+	return err
 }
 
 func (s *MetaStore) SavePoll(messageID, accountID, chatJID, question string, options, actionIDs []string) error {
@@ -817,16 +851,26 @@ func (s *MetaStore) SetChatListMember(accountID, listID, chatJID string, labeled
 		return nil
 	}
 	accID := normalizeAccountID(accountID)
+	cleanJID := strings.TrimSpace(chatJID)
+	cleanLID := strings.TrimSpace(listID)
 	if labeled {
+		isGrp := boolToInt(strings.HasSuffix(cleanJID, "@g.us"))
+		isCh := boolToInt(strings.HasSuffix(cleanJID, "@newsletter"))
+		if _, err := s.db.Exec(
+			`INSERT OR IGNORE INTO chats (account_id, chat_jid, is_group, is_channel) VALUES (?, ?, ?, ?)`,
+			accID, cleanJID, isGrp, isCh,
+		); err != nil {
+			return err
+		}
 		_, err := s.db.Exec(
 			`INSERT OR IGNORE INTO chat_list_members (account_id, list_id, chat_jid) VALUES (?, ?, ?)`,
-			accID, strings.TrimSpace(listID), strings.TrimSpace(chatJID),
+			accID, cleanLID, cleanJID,
 		)
 		return err
 	}
 	_, err := s.db.Exec(
 		`DELETE FROM chat_list_members WHERE account_id = ? AND list_id = ? AND chat_jid = ?`,
-		accID, strings.TrimSpace(listID), strings.TrimSpace(chatJID),
+		accID, cleanLID, cleanJID,
 	)
 	return err
 }
@@ -850,6 +894,15 @@ func (s *MetaStore) ReplaceChatListMembers(accountID, listID string, chatJIDs []
 		if clean == "" {
 			continue
 		}
+		isGrp := boolToInt(strings.HasSuffix(clean, "@g.us"))
+		isCh := boolToInt(strings.HasSuffix(clean, "@newsletter"))
+		if _, err := tx.Exec(
+			`INSERT OR IGNORE INTO chats (account_id, chat_jid, is_group, is_channel) VALUES (?, ?, ?, ?)`,
+			accID, clean, isGrp, isCh,
+		); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
 		if _, err := tx.Exec(
 			`INSERT OR IGNORE INTO chat_list_members (account_id, list_id, chat_jid) VALUES (?, ?, ?)`,
 			accID, lid, clean,
@@ -858,6 +911,127 @@ func (s *MetaStore) ReplaceChatListMembers(accountID, listID string, chatJIDs []
 			return err
 		}
 	}
+	return tx.Commit()
+}
+
+func (s *MetaStore) ListLIDChatJIDs(accountID string) ([]string, error) {
+	if s == nil || s.db == nil {
+		return []string{}, nil
+	}
+	accID := normalizeAccountID(accountID)
+	rows, err := s.db.Query(
+		`SELECT chat_jid FROM (
+			SELECT chat_jid FROM chats WHERE account_id = ? AND (chat_jid LIKE '%@lid' OR chat_jid LIKE '%@hosted.lid')
+			UNION
+			SELECT chat_jid FROM chat_list_members WHERE account_id = ? AND (chat_jid LIKE '%@lid' OR chat_jid LIKE '%@hosted.lid')
+		)`,
+		accID, accID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var jid string
+		if rows.Scan(&jid) == nil && strings.TrimSpace(jid) != "" {
+			out = append(out, strings.TrimSpace(jid))
+		}
+	}
+	return out, nil
+}
+
+func (s *MetaStore) MergeChatJID(accountID, oldJID, newJID string) error {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	oldClean := strings.TrimSpace(oldJID)
+	newClean := strings.TrimSpace(newJID)
+	if oldClean == "" || newClean == "" || oldClean == newClean {
+		return nil
+	}
+	accID := normalizeAccountID(accountID)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+
+	// Copy list memberships to canonical JID and delete old @lid memberships
+	if _, err := tx.Exec(
+		`INSERT OR IGNORE INTO chat_list_members (account_id, list_id, chat_jid)
+		 SELECT account_id, list_id, ? FROM chat_list_members WHERE account_id = ? AND chat_jid = ?`,
+		newClean, accID, oldClean,
+	); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM chat_list_members WHERE account_id = ? AND chat_jid = ?`, accID, oldClean); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+
+	// Migrate messages cleanly while avoiding unique constraint collisions
+	if _, err := tx.Exec(`UPDATE OR IGNORE messages SET chat_jid = ? WHERE account_id = ? AND chat_jid = ?`, newClean, accID, oldClean); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM messages WHERE account_id = ? AND chat_jid = ?`, accID, oldClean); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+
+	var name, lastMsg, lastType string
+	var isGrp, isCh, fromMe, unread, arch, pin, mUnread int
+	var lastTS, pinAt, muteEnd int64
+	scanErr := tx.QueryRow(
+		`SELECT name, is_group, is_channel, last_message, last_message_type, last_from_me, last_ts,
+		        unread_count, archived, pinned, pinned_at, mute_end_time, marked_unread
+		 FROM chats WHERE account_id = ? AND chat_jid = ?`,
+		accID, oldClean,
+	).Scan(&name, &isGrp, &isCh, &lastMsg, &lastType, &fromMe, &lastTS, &unread, &arch, &pin, &pinAt, &muteEnd, &mUnread)
+
+	if scanErr == nil {
+		if _, err := tx.Exec(
+			`INSERT INTO chats (account_id, chat_jid, name, is_group, is_channel, last_message, last_message_type, last_from_me, last_ts,
+			                    unread_count, archived, pinned, pinned_at, mute_end_time, marked_unread)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			 ON CONFLICT(account_id, chat_jid) DO UPDATE SET
+				name = CASE WHEN chats.name != '' THEN chats.name ELSE excluded.name END,
+				last_message = CASE WHEN excluded.last_ts > chats.last_ts THEN excluded.last_message ELSE chats.last_message END,
+				last_message_type = CASE WHEN excluded.last_ts > chats.last_ts THEN excluded.last_message_type ELSE chats.last_message_type END,
+				last_from_me = CASE WHEN excluded.last_ts > chats.last_ts THEN excluded.last_from_me ELSE chats.last_from_me END,
+				last_ts = MAX(chats.last_ts, excluded.last_ts),
+				unread_count = MAX(chats.unread_count, excluded.unread_count),
+				archived = CASE WHEN chats.archived = 1 OR excluded.archived = 1 THEN 1 ELSE 0 END,
+				pinned = CASE WHEN chats.pinned = 1 OR excluded.pinned = 1 THEN 1 ELSE 0 END,
+				pinned_at = MAX(chats.pinned_at, excluded.pinned_at),
+				mute_end_time = CASE WHEN chats.mute_end_time != 0 THEN chats.mute_end_time ELSE excluded.mute_end_time END,
+				marked_unread = CASE WHEN chats.marked_unread = 1 OR excluded.marked_unread = 1 THEN 1 ELSE 0 END`,
+			accID, newClean, name, boolToInt(strings.HasSuffix(newClean, "@g.us")) | isGrp,
+			boolToInt(strings.HasSuffix(newClean, "@newsletter")) | isCh,
+			lastMsg, lastType, fromMe, lastTS, unread, arch, pin, pinAt, muteEnd, mUnread,
+		); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM chats WHERE account_id = ? AND chat_jid = ?`, accID, oldClean); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+	} else if scanErr != sql.ErrNoRows {
+		_ = tx.Rollback()
+		return scanErr
+	} else {
+		// Ensure canonical chat row exists when migrating a list member with no old chats row
+		if _, err := tx.Exec(
+			`INSERT OR IGNORE INTO chats (account_id, chat_jid, is_group, is_channel) VALUES (?, ?, ?, ?)`,
+			accID, newClean, boolToInt(strings.HasSuffix(newClean, "@g.us")), boolToInt(strings.HasSuffix(newClean, "@newsletter")),
+		); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+	}
+
 	return tx.Commit()
 }
 
@@ -904,8 +1078,7 @@ func (s *MetaStore) ListChatLists(accountID string) ([]StoredChatList, error) {
 		        COALESCE((
 		            SELECT COUNT(1)
 		            FROM chat_list_members clm
-		            LEFT JOIN chats c ON c.account_id = clm.account_id AND c.chat_jid = clm.chat_jid
-		            WHERE clm.account_id = cl.account_id AND clm.list_id = cl.list_id AND COALESCE(c.archived, 0) = 0
+		            WHERE clm.account_id = cl.account_id AND clm.list_id = cl.list_id
 		        ), 0) AS cnt
 		 FROM chat_lists cl
 		 WHERE cl.account_id = ? AND cl.deleted = 0 AND cl.is_active = 1
@@ -952,8 +1125,8 @@ func (s *MetaStore) ListChats(accountID string, limit int) ([]StoredChat, error)
 		return []StoredChat{}, nil
 	}
 	accID := normalizeAccountID(accountID)
-	if limit <= 0 || limit > 1000 {
-		limit = 250
+	if limit <= 0 || limit > 2000 {
+		limit = 500
 	}
 	rows, err := s.db.Query(
 		`SELECT account_id, chat_jid, name, is_group, is_channel, last_message,
@@ -980,24 +1153,56 @@ func (s *MetaStore) ListChats(accountID string, limit int) ([]StoredChat, error)
 		return nil, err
 	}
 	var out []StoredChat
-	for rows.Next() {
+	seen := make(map[string]bool)
+	scanChatRow := func(r *sql.Rows) (StoredChat, bool) {
 		var c StoredChat
 		var isGrp, isCh, fromMe, arch, pin, mUnread int
-		if err := rows.Scan(
+		if err := r.Scan(
 			&c.AccountID, &c.ChatJID, &c.Name, &isGrp, &isCh, &c.LastMessage,
 			&c.LastMessageType, &fromMe, &c.LastTS, &c.UnreadCount,
 			&arch, &pin, &c.PinnedAt, &c.MuteEndTime, &mUnread,
-		); err == nil {
-			c.IsGroup = isGrp == 1
-			c.IsChannel = isCh == 1
-			c.LastFromMe = fromMe == 1
-			c.Archived = arch == 1
-			c.Pinned = pin == 1
-			c.MarkedUnread = mUnread == 1
+		); err != nil {
+			return c, false
+		}
+		c.IsGroup = isGrp == 1
+		c.IsChannel = isCh == 1
+		c.LastFromMe = fromMe == 1
+		c.Archived = arch == 1
+		c.Pinned = pin == 1
+		c.MarkedUnread = mUnread == 1
+		return c, true
+	}
+	for rows.Next() {
+		if c, ok := scanChatRow(rows); ok {
+			seen[c.ChatJID] = true
 			out = append(out, c)
 		}
 	}
 	_ = rows.Close()
+
+	// Ensure all active WhatsApp list members are included even when beyond limit
+	listRows, lErr := s.db.Query(
+		`SELECT account_id, chat_jid, name, is_group, is_channel, last_message,
+		        last_message_type, last_from_me, last_ts, unread_count,
+		        archived, pinned, pinned_at, mute_end_time, marked_unread
+		 FROM chats
+		 WHERE account_id = ?
+		   AND EXISTS (
+		     SELECT 1 FROM chat_list_members clm
+		     JOIN chat_lists cl ON cl.account_id = clm.account_id AND cl.list_id = clm.list_id
+		     WHERE clm.account_id = ? AND clm.chat_jid = chats.chat_jid AND cl.deleted = 0 AND cl.is_active = 1
+		   )`,
+		accID, accID,
+	)
+	if lErr == nil {
+		for listRows.Next() {
+			if c, ok := scanChatRow(listRows); ok && !seen[c.ChatJID] {
+				seen[c.ChatJID] = true
+				out = append(out, c)
+			}
+		}
+		_ = listRows.Close()
+	}
 
 	memberRows, mErr := s.db.Query(
 		`SELECT clm.chat_jid, clm.list_id

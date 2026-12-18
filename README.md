@@ -42,7 +42,7 @@ This repository (`dariogemi/ha-whatsapp-bridge-app`) includes **both** component
 
 ---
 
-## Full-Screen WhatsApp Web Inside Home Assistant (`v2.6.0`)
+## Full-Screen WhatsApp Web Inside Home Assistant (`v2.6.1`)
 
 Turn any Home Assistant view — or open the **💬 Chats** tab built directly into the App's sidebar Ingress panel — into a live **WhatsApp Web** interface (`custom:whatsapp-studio-chat-card` bundled with the HACS/Marketplace integration, or standalone inside the App):
 
@@ -94,7 +94,7 @@ Most WhatsApp gateways for Home Assistant wrap **headless Chromium** or heavy **
 | [**Full-Screen WhatsApp Card**](docs/WHATSAPP_DASHBOARD.md) | 1-step `type: panel` View YAML, card options, dark/light/auto themes, troubleshooting |
 | [**Automation Examples**](docs/EXAMPLES.md) | Disappearing camera alerts, multi-recipient alerts, interactive polls, Assist, `!wa-*` admin commands |
 | [**Docker Standalone Guide**](docs/DOCKER_STANDALONE.md) | [`docker-compose.yml`](docker-compose.yml) & full `WA_*` environment variable reference for HA Container/Core |
-| [**Add-on Docs & Changelog**](whatsapp_bridge/CHANGELOG.md) | Release history (`v2.6.0`) and Supervisor add-on details |
+| [**Add-on Docs & Changelog**](whatsapp_bridge/CHANGELOG.md) | Release history (`v2.6.1`) and Supervisor add-on details |
 
 ---
 
@@ -168,7 +168,7 @@ Import any ready-to-use automation directly into Home Assistant:
 ---
 
 <details>
-<summary><strong>Advanced: REST API & Legacy <code>rest_command</code> YAML Reference (v2.6.0)</strong></summary>
+<summary><strong>Advanced: REST API & Legacy <code>rest_command</code> YAML Reference (v2.6.1)</strong></summary>
 
 > Interactive OpenAPI 3.0.3 schema available live at `GET /api/openapi.json` and inside the **Configuración & API** tab.
 

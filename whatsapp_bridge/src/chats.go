@@ -30,9 +30,9 @@ func (m *BridgeManager) handleChats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	limit := 250
+	limit := 500
 	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
-		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 1000 {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 2000 {
 			limit = n
 		}
 	}
@@ -76,12 +76,22 @@ func (m *BridgeManager) handleChats(w http.ResponseWriter, r *http.Request) {
 			if allContacts, cerr := cli.Store.Contacts.GetAllContacts(r.Context()); cerr == nil {
 				for rawJID, info := range allContacts {
 					norm := normalizeChatJID(r.Context(), cli, rawJID.String(), "")
-					if norm.IsEmpty() || norm.Server != types.DefaultUserServer || (ownUser != "" && norm.User == ownUser) {
+					if norm.IsEmpty() || (ownUser != "" && norm.User == ownUser) {
 						continue
 					}
-					if disp := firstNonEmpty(info.FullName, info.FirstName, info.BusinessName, info.PushName); disp != "" {
+					disp := firstNonEmpty(info.FullName, info.FirstName, info.BusinessName, info.PushName)
+					if disp == "" {
+						continue
+					}
+					if norm.Server == types.DefaultUserServer {
 						if _, exists := contactNames[norm.String()]; !exists {
 							contactNames[norm.String()] = disp
+						}
+					}
+					if rawJID.Server == types.HiddenUserServer || rawJID.Server == types.HostedLIDServer {
+						rawStr := rawJID.ToNonAD().String()
+						if _, exists := contactNames[rawStr]; !exists {
+							contactNames[rawStr] = disp
 						}
 					}
 				}
@@ -108,7 +118,7 @@ func (m *BridgeManager) handleChats(w http.ResponseWriter, r *http.Request) {
 	// Build separate contacts & groups directory for search without cluttering main chats timeline
 	contacts := make([]StoredChat, 0)
 	for jidStr, cname := range contactNames {
-		if seen[jidStr] {
+		if !strings.HasSuffix(jidStr, "@"+types.DefaultUserServer) || seen[jidStr] {
 			continue
 		}
 		seen[jidStr] = true
@@ -162,7 +172,26 @@ func (m *BridgeManager) handleChats(w http.ResponseWriter, r *http.Request) {
 		return chats[i].ChatJID < chats[j].ChatJID
 	})
 	if len(chats) > limit {
-		chats = chats[:limit]
+		listCount := 0
+		for _, c := range chats {
+			if len(c.ListIDs) > 0 {
+				listCount++
+			}
+		}
+		otherQuota := limit - listCount
+		if otherQuota < 0 {
+			otherQuota = 0
+		}
+		trimmed := make([]StoredChat, 0, limit)
+		for _, c := range chats {
+			if len(c.ListIDs) > 0 {
+				trimmed = append(trimmed, c)
+			} else if otherQuota > 0 {
+				trimmed = append(trimmed, c)
+				otherQuota--
+			}
+		}
+		chats = trimmed
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{

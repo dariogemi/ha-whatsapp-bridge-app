@@ -279,21 +279,21 @@ func (m *BridgeManager) attachFreshClient() error {
 		case *events.HistorySync:
 			go m.handleHistorySync(client, v)
 		case *events.Archive:
-			go m.handleArchiveEvent(client, v)
+			m.handleArchiveEvent(client, v)
 		case *events.Pin:
-			go m.handlePinEvent(client, v)
+			m.handlePinEvent(client, v)
 		case *events.Mute:
-			go m.handleMuteEvent(client, v)
+			m.handleMuteEvent(client, v)
 		case *events.MarkChatAsRead:
-			go m.handleMarkChatAsReadEvent(client, v)
+			m.handleMarkChatAsReadEvent(client, v)
 		case *events.Contact:
-			go m.handleContactEvent(client, v)
+			m.handleContactEvent(client, v)
 		case *events.LabelEdit:
-			go m.handleLabelEditEvent(v)
+			m.handleLabelEditEvent(v)
 		case *events.LabelAssociationChat:
-			go m.handleLabelAssociationChatEvent(client, v)
+			m.handleLabelAssociationChatEvent(client, v)
 		case *events.AppState:
-			go m.handleRawAppStateEvent(client, v)
+			m.handleRawAppStateEvent(client, v)
 		case *events.Picture:
 			go m.invalidateAvatarCache(v.JID.String())
 		}

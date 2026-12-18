@@ -1,6 +1,6 @@
-/* WhatsApp Bridge Studio — Full-Screen WhatsApp Web Dashboard Card (v2.6.0) */
+/* WhatsApp Bridge Studio — Full-Screen WhatsApp Web Dashboard Card (v2.6.1) */
 (() => {
-  const CARD_VERSION = "2.6.0";
+  const CARD_VERSION = "2.6.1";
 
   const AVATAR_PALETTE = [
     "#00a884",
@@ -547,7 +547,7 @@
         this._renderChatList();
       }
       try {
-        const payload = { type: "whatsapp_studio/chats", limit: 250 };
+        const payload = { type: "whatsapp_studio/chats", limit: 500 };
         if (this._selectedEntryId) payload.entry_id = this._selectedEntryId;
         const res = await this._callWS(payload);
         this._chats = res?.chats || [];
@@ -1569,7 +1569,7 @@
         if (this._showArchived) {
           if (!c.archived) return false;
         } else {
-          if (c.archived && !q) return false;
+          if (c.archived && !q && !this._filter.startsWith("list:")) return false;
           if (this._filter === "unread" && !(c.unread_count > 0 || c.marked_unread)) return false;
           if (this._filter === "direct" && (c.is_group || c.is_channel)) return false;
           if (this._filter === "groups" && !c.is_group && !c.is_channel) return false;
@@ -1636,7 +1636,7 @@
         const unread = c.unread_count > 0 || Boolean(c.marked_unread);
         const ticks = c.last_from_me ? `<span class="checks">✓✓ </span>` : "";
         const isMuted = Number(c.mute_end_time || 0) < 0 || Number(c.mute_end_time || 0) > nowSec;
-        const flags = `${c.pinned ? "📌" : ""}${isMuted ? "🔇" : ""}`;
+        const flags = `${c.archived && !this._showArchived ? "📥" : ""}${c.pinned ? "📌" : ""}${isMuted ? "🔇" : ""}`;
         const fallbackPreview = c.is_channel ? "WhatsApp channel" : (c.is_group ? "Group chat" : "Contact · tap to message");
         const avCached = this._avatarCache.get(c.chat_jid);
         const avInner =
