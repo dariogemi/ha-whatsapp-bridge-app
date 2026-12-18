@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.7.1 — STT `AudioSampleRates.SAMPLERATE_16000` Fix & TTS Stream Fallback
+- **STT Enum Compatibility Fix (`assist_bridge.py`):** Fixed `AudioSampleRates.RATE_16000` → `SAMPLERATE_16000` (with safe `getattr` lookups for `BITRATE_16` and `CHANNEL_MONO`), fixing `whatsapp_studio.transcribe_audio` against Home Assistant's `stt` enum.
+- **TTS Stream Fallback (`assist_bridge.py`):** Adds fallback from `tts.async_get_media_source_audio` to `tts.async_create_stream` for forward compatibility with newer Home Assistant Core releases.
+
 ## 2.7.0 — Native Voice Note STT & TTS Actions (`transcribe_audio` / `send_tts`) & HTTP Voice Pipeline
 - **Two New Home Assistant Actions (`services.py`, `services.yaml`, `assist_bridge.py`):**
   - `whatsapp_studio.transcribe_audio`: fetches WhatsApp voice notes directly over HTTP (`GET /api/media/{id}`) — zero shared filesystem folders required — transcodes to 16 kHz mono PCM via `ffmpeg`, matches BCP-47 locales (`es` → `es-UY` / `es-ES`), and returns `{text, language}` from any HA `stt.*` entity (e.g., `stt.home_assistant_cloud`).

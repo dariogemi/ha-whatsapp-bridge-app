@@ -235,9 +235,9 @@ async def async_transcribe_whatsapp_audio(
             language=lang,
             format=stt.AudioFormats.WAV,
             codec=stt.AudioCodecs.PCM,
-            bit_rate=stt.AudioBitRates.BITRATE_16,
-            sample_rate=stt.AudioSampleRates.RATE_16000,
-            channel=stt.AudioChannels.CHANNEL_MONO,
+            bit_rate=getattr(stt.AudioBitRates, "BITRATE_16", 16),
+            sample_rate=getattr(stt.AudioSampleRates, "SAMPLERATE_16000", 16000),
+            channel=getattr(stt.AudioChannels, "CHANNEL_MONO", 1),
         )
         result = await entity.async_process_audio_stream(metadata, _bytes_chunks(pcm_bytes))
         if result.result == stt.SpeechResultState.SUCCESS and result.text:
@@ -293,7 +293,29 @@ async def async_synthesize_tts_bytes(
         params += f"&voice={quote(str(voice).strip())}"
     media_id = f"media-source://tts/{tts_entity}?{params}"
 
-    ext, audio_bytes = await tts.async_get_media_source_audio(hass, media_id)
+    ext: str | None = None
+    audio_bytes: bytes = b""
+    if hasattr(tts, "async_get_media_source_audio"):
+        ext, audio_bytes = await tts.async_get_media_source_audio(hass, media_id)
+    elif hasattr(tts, "async_create_stream"):
+        options: dict[str, Any] = {}
+        if str(voice or "").strip():
+            options["voice"] = str(voice).strip()
+        stream = tts.async_create_stream(
+            hass,
+            engine=tts_entity,
+            language=str(language or "").strip() or None,
+            options=options or None,
+        )
+        stream.async_set_message(clean_text)
+        ext = getattr(stream, "extension", "mp3")
+        chunks: list[bytes] = []
+        async for chunk in stream.async_stream_result():
+            chunks.append(chunk)
+        audio_bytes = b"".join(chunks)
+    else:
+        raise RuntimeError("Home Assistant TTS API unavailable")
+
     if not audio_bytes:
         raise RuntimeError(f"TTS entity {tts_entity} returned empty audio")
     clean_ext = str(ext or "mp3").lstrip(".").lower() or "mp3"

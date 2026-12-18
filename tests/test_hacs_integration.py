@@ -94,7 +94,7 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertTrue(data["config_flow"])
         self.assertEqual(data["requirements"], [])
         self.assertEqual(data["iot_class"], "local_push")
-        self.assertEqual(data["version"], "2.7.0")
+        self.assertEqual(data["version"], "2.7.1")
         self.assertIn("messaging_notifications.chat_apps", data.get("categories", []))
         self.assertEqual(data.get("dependencies"), ["frontend", "http", "websocket_api"])
 
@@ -703,6 +703,83 @@ class TestClientAPIAndAssistBridge(unittest.TestCase):
         self.assertTrue(out_res["ok"])
         self.assertTrue(sess.calls[-1][1].endswith("/api/send"))
         self.assertEqual(sess.calls[-1][2]["json"]["filename"], "wa_studio_tts_1.mp3")
+
+        # Verify STT SpeechMetadata enum compatibility (SAMPLERATE_16000, not RATE_16000)
+        assist_src = (COMP_DIR / "assist_bridge.py").read_text(encoding="utf-8")
+        self.assertIn("SAMPLERATE_16000", assist_src)
+        self.assertNotIn(".RATE_16000", assist_src)
+
+        from unittest.mock import patch
+
+        fake_stt = types.ModuleType("homeassistant.components.stt")
+
+        class _AudioFormats:
+            WAV = "wav"
+
+        class _AudioCodecs:
+            PCM = "pcm"
+
+        class _AudioBitRates:
+            BITRATE_16 = 16
+
+        class _AudioSampleRates:
+            SAMPLERATE_16000 = 16000
+
+        class _AudioChannels:
+            CHANNEL_MONO = 1
+
+        class _SpeechResultState:
+            SUCCESS = "success"
+
+        class _SpeechMetadata:
+            def __init__(self, **kwargs):
+                self.kwargs = kwargs
+
+        class _FakeEntity:
+            supported_languages = ["en-US", "es-ES"]
+
+            async def async_process_audio_stream(self, metadata, stream):
+                chunks = [c async for c in stream]
+                assert metadata.kwargs["sample_rate"] == 16000
+                assert metadata.kwargs["language"] == "es-ES"
+                assert b"".join(chunks) == b"PCM16"
+                return types.SimpleNamespace(result="success", text="hola casa")
+
+        fake_stt.AudioFormats = _AudioFormats
+        fake_stt.AudioCodecs = _AudioCodecs
+        fake_stt.AudioBitRates = _AudioBitRates
+        fake_stt.AudioSampleRates = _AudioSampleRates
+        fake_stt.AudioChannels = _AudioChannels
+        fake_stt.SpeechResultState = _SpeechResultState
+        fake_stt.SpeechMetadata = _SpeechMetadata
+        fake_stt.async_get_speech_to_text_entity = lambda hass, entity_id: _FakeEntity()
+
+        class _FakeProc:
+            returncode = 0
+
+            async def communicate(self):
+                return b"PCM16", b""
+
+        async def _fake_exec(*args, **kwargs):
+            return _FakeProc()
+
+        fake_hass = types.SimpleNamespace(config=types.SimpleNamespace(language="es"))
+        fake_coord = types.SimpleNamespace(client=client)
+        with patch.dict(sys.modules, {"homeassistant.components.stt": fake_stt}), patch.object(
+            asyncio, "create_subprocess_exec", side_effect=_fake_exec
+        ):
+            stt_res = asyncio.run(
+                self.assist.async_transcribe_whatsapp_audio(
+                    fake_hass,
+                    fake_coord,
+                    stt_entity="stt.home_assistant_cloud",
+                    message_id="MSG_VOICE_1",
+                    language="es",
+                )
+            )
+        self.assertTrue(stt_res["ok"], stt_res)
+        self.assertEqual(stt_res["text"], "hola casa")
+        self.assertEqual(stt_res["language"], "es-ES")
 
 
 if __name__ == "__main__":
