@@ -325,18 +325,75 @@ func (m *BridgeManager) handleLabelEditEvent(evt *events.LabelEdit) {
 	if evt == nil || evt.Action == nil || m.meta == nil || strings.TrimSpace(evt.LabelID) == "" {
 		return
 	}
+	listType := evt.Action.GetType().String()
+	name := strings.TrimSpace(evt.Action.GetName())
+	deleted := evt.Action.GetDeleted()
+	isActive := !deleted
+	if evt.Action.IsActive != nil {
+		isActive = evt.Action.GetIsActive() && !deleted
+	}
+	if name == "" {
+		switch listType {
+		case "FAVORITES":
+			name = "Favoritos"
+		case "COMMUNITY":
+			name = "Comunidades"
+		case "CHANNELS":
+			name = "Canales"
+		case "UNREAD", "GROUPS", "ONE_ON_ONE", "ARCHIVED", "NONE":
+			// Fixed UI tabs or empty system presets should not clutter chips with raw numeric IDs
+			isActive = false
+		}
+	}
 	_ = m.meta.UpsertChatList(StoredChatList{
 		AccountID:  m.AccountID(),
 		ListID:     evt.LabelID,
-		Name:       strings.TrimSpace(evt.Action.GetName()),
-		ListType:   evt.Action.GetType().String(),
+		Name:       name,
+		ListType:   listType,
 		Color:      evt.Action.GetColor(),
 		OrderIndex: evt.Action.GetOrderIndex(),
-		IsActive:   evt.Action.GetIsActive() || !evt.Action.GetDeleted(),
-		Deleted:    evt.Action.GetDeleted(),
+		IsActive:   isActive,
+		Deleted:    deleted,
 	})
 	if !evt.FromFullSync {
 		m.broadcastChatsSynced("label_edit")
+	}
+}
+
+func (m *BridgeManager) handleRawAppStateEvent(cli *whatsmeow.Client, evt *events.AppState) {
+	if evt == nil || evt.SyncActionValue == nil || m.meta == nil {
+		return
+	}
+	ctx := context.Background()
+	if favAct := evt.GetFavoritesAction(); favAct != nil {
+		_ = m.meta.UpsertChatList(StoredChatList{
+			AccountID:  m.AccountID(),
+			ListID:     "favorites",
+			Name:       "Favoritos",
+			ListType:   "FAVORITES",
+			OrderIndex: -1,
+			IsActive:   true,
+			Deleted:    false,
+		})
+		favs := favAct.GetFavorites()
+		jids := make([]string, 0, len(favs))
+		for _, f := range favs {
+			if f == nil || strings.TrimSpace(f.GetID()) == "" {
+				continue
+			}
+			norm := normalizeChatJID(ctx, cli, f.GetID(), "")
+			if !norm.IsEmpty() {
+				jids = append(jids, norm.String())
+			} else {
+				jids = append(jids, strings.TrimSpace(f.GetID()))
+			}
+		}
+		_ = m.meta.ReplaceChatListMembers(m.AccountID(), "favorites", jids)
+		m.broadcastChatsSynced("favorites")
+	}
+	if reord := evt.GetLabelReorderingAction(); reord != nil && len(reord.GetSortedLabelIDs()) > 0 {
+		_ = m.meta.UpdateChatListOrder(m.AccountID(), reord.GetSortedLabelIDs())
+		m.broadcastChatsSynced("label_reordering")
 	}
 }
 
@@ -363,6 +420,7 @@ func (m *BridgeManager) SyncAppStateAndContacts(ctx context.Context, fullSync bo
 	}
 
 	patches := []appstate.WAPatchName{
+		appstate.WAPatchCriticalBlock,
 		appstate.WAPatchCriticalUnblockLow,
 		appstate.WAPatchRegularHigh,
 		appstate.WAPatchRegular,
@@ -417,9 +475,17 @@ func (m *BridgeManager) autoSyncOnConnect() {
 	chatsCnt, listsCnt, err := m.SyncAppStateAndContacts(ctx, fullSync)
 	if err == nil {
 		archivedCount := 0
+		var listNames []string
 		if m.meta != nil {
 			archivedCount = m.meta.CountArchivedChats(m.AccountID())
+			if activeLists, lerr := m.meta.ListChatLists(m.AccountID()); lerr == nil {
+				for _, l := range activeLists {
+					if strings.TrimSpace(l.Name) != "" {
+						listNames = append(listNames, l.Name)
+					}
+				}
+			}
 		}
-		m.logs.Add("info", fmt.Sprintf("[%s] AppState & Contacts synced (chats=%d, lists=%d, archived=%d, full=%v)", m.AccountID(), chatsCnt, listsCnt, archivedCount, fullSync))
+		m.logs.Add("info", fmt.Sprintf("[%s] AppState & Contacts synced (chats=%d, lists=%d %v, archived=%d, full=%v)", m.AccountID(), chatsCnt, listsCnt, listNames, archivedCount, fullSync))
 	}
 }

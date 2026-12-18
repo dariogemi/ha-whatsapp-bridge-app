@@ -355,6 +355,20 @@ func (m *BridgeManager) handleChatByJID(w http.ResponseWriter, r *http.Request) 
 			"chat_jid":   chatJID,
 			"pinned":     req.Pinned,
 		})
+	case "avatar":
+		if r.Method != http.MethodGet {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		data, contentType, aerr := m.GetChatAvatar(r.Context(), chatJID)
+		if aerr != nil || len(data) == 0 {
+			writeJSON(w, http.StatusNotFound, map[string]interface{}{"ok": false, "details": "avatar not available"})
+			return
+		}
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("Cache-Control", "private, max-age=3600")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(data)
 	default:
 		writeJSON(w, http.StatusNotFound, map[string]interface{}{"ok": false, "details": "unknown chat endpoint"})
 	}
@@ -496,6 +510,10 @@ func (m *BridgeManager) handleMediaByID(w http.ResponseWriter, r *http.Request) 
 			}
 			fname = base + ".mp3"
 		}
+	}
+
+	if strings.HasPrefix(strings.ToLower(mimeType), "audio/ogg") {
+		mimeType = "audio/ogg"
 	}
 
 	fname = strings.ReplaceAll(fname, `"`, "")

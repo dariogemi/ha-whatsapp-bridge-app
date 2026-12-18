@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WhatsApp Bridge Studio · Panel de Control v2.4.0</title>
+  <title>WhatsApp Bridge Studio · Panel de Control v2.5.0</title>
   <style>
     :root {
       --bg: #070a13;
@@ -412,13 +412,11 @@
     .wa-search-wrap input:focus { border-color: #00a884; }
     .wa-filter-row {
       display: flex;
+      flex-wrap: wrap;
       gap: 6px;
       margin-top: 8px;
-      overflow-x: auto;
-      scrollbar-width: none;
       padding-bottom: 2px;
     }
-    .wa-filter-row::-webkit-scrollbar { display: none; }
     .wa-chip {
       padding: 4px 10px;
       border-radius: 999px;
@@ -480,6 +478,16 @@
       color: #fff;
       background: linear-gradient(135deg, #00a884, #0b6e58);
       flex-shrink: 0;
+      overflow: hidden;
+      position: relative;
+    }
+    .wa-avatar img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: 50%;
     }
     .wa-avatar.group { background: linear-gradient(135deg, #2563eb, #1d4ed8); }
     .wa-avatar.channel { background: linear-gradient(135deg, #0284c7, #0369a1); }
@@ -706,7 +714,7 @@
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-12.5 7.5L3 20.5l1.6-5.2A8.5 8.5 0 1 1 21 11.5z"/></svg>
         </div>
         <div>
-          <h1>WhatsApp Bridge Studio <span style="font-size:0.78rem;color:var(--muted);font-weight:400;" id="verBadge">v2.4.0</span></h1>
+          <h1>WhatsApp Bridge Studio <span style="font-size:0.78rem;color:var(--muted);font-weight:400;" id="verBadge">v2.5.0</span></h1>
           <p id="subInfo">Cargando estado del servicio...</p>
         </div>
       </div>
@@ -1190,10 +1198,16 @@
     function needsMp3Fallback() {
       try {
         const a = document.createElement('audio');
-        return !a || a.canPlayType('audio/ogg; codecs="opus"') === '';
+        return !a || a.canPlayType('audio/ogg; codecs="opus"') !== 'probably';
       } catch (_) {
         return false;
       }
+    }
+
+    function chatAvatarURL(jid) {
+      const tok = getSessionKey();
+      const qTok = tok ? `&token=${encodeURIComponent(tok)}` : '';
+      return `./api/chats/${encodeURIComponent(jid)}/avatar?account_id=${encodeURIComponent(CURRENT_ACCOUNT_ID)}${qTok}`;
     }
 
     function formatRecTimer(ms) {
@@ -1686,8 +1700,12 @@
         ['groups', 'Grupos'],
       ];
       for (const l of (CHAT_LISTS || [])) {
+        const rawName = String(l.name || '').trim();
+        const name = rawName || (l.list_type === 'FAVORITES' ? 'Favoritos' : '');
+        if (!name) continue;
         const icon = l.list_type === 'FAVORITES' ? '⭐ ' : '';
-        defs.push([`list:${l.list_id}`, `${icon}${l.name || l.list_id}`]);
+        const cnt = Number(l.count || 0) > 0 ? ` (${l.count})` : '';
+        defs.push([`list:${l.list_id}`, `${icon}${name}${cnt}`]);
       }
       if (!defs.some(([k]) => k === CHAT_FILTER)) CHAT_FILTER = 'all';
       row.innerHTML = '';
@@ -1736,6 +1754,14 @@
       const av = document.createElement('div');
       av.className = 'wa-avatar' + (c.is_channel ? ' channel' : (c.is_group ? ' group' : ''));
       av.textContent = chatInitials(c.name, c.chat_jid);
+      if (c.chat_jid) {
+        const avImg = document.createElement('img');
+        avImg.loading = 'lazy';
+        avImg.alt = '';
+        avImg.src = chatAvatarURL(c.chat_jid);
+        avImg.onerror = () => avImg.remove();
+        av.appendChild(avImg);
+      }
 
       const meta = document.createElement('div');
       meta.className = 'wa-chat-meta';
@@ -1938,6 +1964,11 @@
       const m = CHATS_LIST.find(c => c.chat_jid === ACTIVE_CHAT_JID) || ACTIVE_CHAT_META || {};
       av.className = 'wa-avatar' + (m.is_channel ? ' channel' : (m.is_group ? ' group' : ''));
       av.textContent = chatInitials(m.name, ACTIVE_CHAT_JID);
+      const hImg = document.createElement('img');
+      hImg.alt = '';
+      hImg.src = chatAvatarURL(ACTIVE_CHAT_JID);
+      hImg.onerror = () => hImg.remove();
+      av.appendChild(hImg);
       nameEl.textContent = m.name || ACTIVE_CHAT_JID;
       subEl.textContent = ACTIVE_CHAT_JID;
       if (pinBtn) {
@@ -2000,47 +2031,69 @@
         if (m.has_media && m.message_id) {
           const mime = (m.media_mimetype || '').toLowerCase();
           const isAudio = mime.startsWith('audio/') || m.msg_type === 'audio' || m.msg_type === 'ptt';
-          const mUrl = chatMediaURL(m.message_id, isAudio);
-          if (mime.startsWith('image/')) {
-            const img = document.createElement('img');
-            img.className = 'wa-media-img';
-            img.src = mUrl;
-            img.alt = m.media_filename || 'Imagen';
-            img.onclick = () => window.open(mUrl, '_blank');
-            bubble.appendChild(img);
-          } else if (isAudio) {
-            const wrap = document.createElement('div');
-            wrap.className = 'wa-audio-wrap';
-            const aud = document.createElement('audio');
-            aud.className = 'wa-media-audio';
-            aud.controls = true;
-            aud.preload = 'metadata';
-            aud.src = mUrl;
-            const spd = document.createElement('button');
-            spd.type = 'button';
-            spd.className = 'wa-speed-btn';
-            spd.textContent = '1x';
-            spd.onclick = () => {
-              const next = aud.playbackRate === 1 ? 1.5 : (aud.playbackRate === 1.5 ? 2 : 1);
-              aud.playbackRate = next;
-              spd.textContent = `${next}x`;
-            };
-            wrap.append(aud, spd);
-            bubble.appendChild(wrap);
-          } else if (mime.startsWith('video/')) {
-            const vid = document.createElement('video');
-            vid.className = 'wa-media-video';
-            vid.controls = true;
-            vid.preload = 'metadata';
-            vid.src = mUrl;
-            bubble.appendChild(vid);
+          if (m.media_available === false) {
+            const unavail = document.createElement('div');
+            unavail.style.cssText = 'font-size:0.78rem; color:#8696a0; padding:4px 8px; background:rgba(0,0,0,0.2); border-radius:6px; margin-bottom:4px;';
+            unavail.textContent = isAudio
+              ? '🎙️ Audio anterior (sin caché)'
+              : (mime.startsWith('image/') || m.msg_type === 'image'
+                ? '🖼️ Imagen anterior (sin caché)'
+                : (mime.startsWith('video/') || m.msg_type === 'video'
+                  ? '🎬 Video anterior (sin caché)'
+                  : `📎 ${m.media_filename || 'Archivo anterior'} (sin caché)`));
+            bubble.appendChild(unavail);
           } else {
-            const doc = document.createElement('a');
-            doc.className = 'wa-media-doc';
-            doc.href = mUrl;
-            doc.target = '_blank';
-            doc.textContent = `📄 ${m.media_filename || 'Descargar adjunto'}`;
-            bubble.appendChild(doc);
+            const mUrl = chatMediaURL(m.message_id, isAudio);
+            const makeFallbackNotice = (txt) => {
+              const note = document.createElement('div');
+              note.style.cssText = 'font-size:0.78rem; color:#8696a0; padding:4px 8px; background:rgba(0,0,0,0.2); border-radius:6px; margin-bottom:4px;';
+              note.textContent = txt;
+              return note;
+            };
+            if (mime.startsWith('image/')) {
+              const img = document.createElement('img');
+              img.className = 'wa-media-img';
+              img.src = mUrl;
+              img.alt = m.media_filename || 'Imagen';
+              img.onclick = () => window.open(mUrl, '_blank');
+              img.onerror = () => img.replaceWith(makeFallbackNotice('🖼️ Imagen no disponible en caché'));
+              bubble.appendChild(img);
+            } else if (isAudio) {
+              const wrap = document.createElement('div');
+              wrap.className = 'wa-audio-wrap';
+              const aud = document.createElement('audio');
+              aud.className = 'wa-media-audio';
+              aud.controls = true;
+              aud.preload = 'metadata';
+              aud.src = mUrl;
+              const spd = document.createElement('button');
+              spd.type = 'button';
+              spd.className = 'wa-speed-btn';
+              spd.textContent = '1x';
+              spd.onclick = () => {
+                const next = aud.playbackRate === 1 ? 1.5 : (aud.playbackRate === 1.5 ? 2 : 1);
+                aud.playbackRate = next;
+                spd.textContent = `${next}x`;
+              };
+              aud.onerror = () => wrap.replaceWith(makeFallbackNotice('🎙️ Audio no disponible en caché'));
+              wrap.append(aud, spd);
+              bubble.appendChild(wrap);
+            } else if (mime.startsWith('video/')) {
+              const vid = document.createElement('video');
+              vid.className = 'wa-media-video';
+              vid.controls = true;
+              vid.preload = 'metadata';
+              vid.src = mUrl;
+              vid.onerror = () => vid.replaceWith(makeFallbackNotice('🎬 Video no disponible en caché'));
+              bubble.appendChild(vid);
+            } else {
+              const doc = document.createElement('a');
+              doc.className = 'wa-media-doc';
+              doc.href = mUrl;
+              doc.target = '_blank';
+              doc.textContent = `📄 ${m.media_filename || 'Descargar adjunto'}`;
+              bubble.appendChild(doc);
+            }
           }
         }
 

@@ -254,6 +254,35 @@ class WhatsAppStudioClient:
         except (aiohttp.ClientError, asyncio.TimeoutError) as err:
             raise BridgeConnectionError(f"Failed fetching media {url}: {err}") from err
 
+    async def async_get_chat_avatar_data_url(self, chat_jid: str) -> dict[str, Any]:
+        encoded = quote(chat_jid, safe="")
+        url = f"{self.http_base}/api/chats/{encoded}/avatar"
+        timeout = aiohttp.ClientTimeout(total=15)
+        try:
+            async with self._session.get(
+                url, headers=self.build_headers(), timeout=timeout
+            ) as resp:
+                if resp.status == 404:
+                    return {"ok": False, "not_found": True}
+                if resp.status in (401, 403):
+                    raise BridgeAuthError(f"Unauthorized (HTTP {resp.status}) fetching avatar")
+                if resp.status >= 400:
+                    raise BridgeAPIError(f"Avatar unavailable (HTTP {resp.status})")
+                raw = await resp.read()
+                if not raw or len(raw) > 2 * 1024 * 1024:
+                    return {"ok": False, "not_found": True}
+                mime = (resp.headers.get("Content-Type") or "image/jpeg").split(";")[0].strip()
+                b64 = base64.b64encode(raw).decode("ascii")
+                return {
+                    "ok": True,
+                    "mimetype": mime,
+                    "data_url": f"data:{mime};base64,{b64}",
+                }
+        except (BridgeAuthError, BridgeAPIError):
+            raise
+        except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+            raise BridgeConnectionError(f"Failed fetching avatar {url}: {err}") from err
+
     async def async_list_accounts(self) -> dict[str, Any]:
         return await self._request("GET", "/api/accounts", timeout_sec=10)
 

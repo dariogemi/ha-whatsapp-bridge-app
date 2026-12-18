@@ -71,8 +71,9 @@ type StoredChatMessage struct {
 	MsgType       string            `json:"msg_type"`
 	FromMe        bool              `json:"from_me"`
 	Timestamp     int64             `json:"timestamp"`
-	HasMedia      bool              `json:"has_media"`
-	MediaPath     string            `json:"-"`
+	HasMedia       bool              `json:"has_media"`
+	MediaAvailable bool              `json:"media_available"`
+	MediaPath      string            `json:"-"`
 	MediaFilename string            `json:"media_filename,omitempty"`
 	MediaMimetype string            `json:"media_mimetype,omitempty"`
 	MediaMetaJSON string            `json:"-"`
@@ -196,6 +197,8 @@ func OpenMetaStore(dbPath string) (*MetaStore, error) {
 		`UPDATE chats SET last_ts = last_ts / 1000 WHERE last_ts > 1000000000000`,
 		`UPDATE chats SET pinned_at = pinned_at / 1000 WHERE pinned_at > 1000000000000`,
 		`DELETE FROM chats WHERE last_ts = 0 AND last_message = '' AND pinned = 0 AND archived = 0 AND unread_count = 0 AND marked_unread = 0 AND is_group = 0 AND is_channel = 0 AND NOT EXISTS (SELECT 1 FROM chat_list_members clm WHERE clm.account_id = chats.account_id AND clm.chat_jid = chats.chat_jid)`,
+		`UPDATE chat_lists SET name = 'Favoritos' WHERE list_type = 'FAVORITES' AND TRIM(name) = ''`,
+		`UPDATE chat_lists SET is_active = 0 WHERE TRIM(name) = '' AND list_type IN ('UNREAD', 'GROUPS', 'ONE_ON_ONE', 'ARCHIVED', 'NONE')`,
 	}
 	for _, ddl := range migrations {
 		_, _ = db.Exec(ddl)
@@ -805,6 +808,57 @@ func (s *MetaStore) SetChatListMember(accountID, listID, chatJID string, labeled
 	return err
 }
 
+func (s *MetaStore) ReplaceChatListMembers(accountID, listID string, chatJIDs []string) error {
+	if s == nil || s.db == nil || strings.TrimSpace(listID) == "" {
+		return nil
+	}
+	accID := normalizeAccountID(accountID)
+	lid := strings.TrimSpace(listID)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM chat_list_members WHERE account_id = ? AND list_id = ?`, accID, lid); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	for _, rawJID := range chatJIDs {
+		clean := strings.TrimSpace(rawJID)
+		if clean == "" {
+			continue
+		}
+		if _, err := tx.Exec(
+			`INSERT OR IGNORE INTO chat_list_members (account_id, list_id, chat_jid) VALUES (?, ?, ?)`,
+			accID, lid, clean,
+		); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *MetaStore) UpdateChatListOrder(accountID string, sortedLabelIDs []int32) error {
+	if s == nil || s.db == nil || len(sortedLabelIDs) == 0 {
+		return nil
+	}
+	accID := normalizeAccountID(accountID)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	for idx, lid := range sortedLabelIDs {
+		if _, err := tx.Exec(
+			`UPDATE chat_lists SET order_index = ? WHERE account_id = ? AND list_id = ?`,
+			int32(idx), accID, fmt.Sprintf("%d", lid),
+		); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 func (s *MetaStore) HasChatLists(accountID string) bool {
 	if s == nil || s.db == nil {
 		return false
@@ -971,7 +1025,7 @@ func (s *MetaStore) ListChatMessages(accountID, chatJID string, limit int, befor
 		rows, err = s.db.Query(
 			`SELECT id, account_id, message_id, chat_jid, sender, sender_name, body, msg_type,
 			        from_me, timestamp, has_media, media_path, media_filename, media_mimetype,
-			        reply_to_id, reactions_json
+			        COALESCE(media_meta_json, ''), reply_to_id, reactions_json
 			 FROM messages WHERE account_id = ? AND chat_jid = ? AND timestamp < ?
 			 ORDER BY timestamp DESC, id DESC LIMIT ?`,
 			accID, chatJID, beforeTS, limit,
@@ -980,7 +1034,7 @@ func (s *MetaStore) ListChatMessages(accountID, chatJID string, limit int, befor
 		rows, err = s.db.Query(
 			`SELECT id, account_id, message_id, chat_jid, sender, sender_name, body, msg_type,
 			        from_me, timestamp, has_media, media_path, media_filename, media_mimetype,
-			        reply_to_id, reactions_json
+			        COALESCE(media_meta_json, ''), reply_to_id, reactions_json
 			 FROM messages WHERE account_id = ? AND chat_jid = ?
 			 ORDER BY timestamp DESC, id DESC LIMIT ?`,
 			accID, chatJID, limit,
@@ -995,14 +1049,15 @@ func (s *MetaStore) ListChatMessages(accountID, chatJID string, limit int, befor
 	for rows.Next() {
 		var m StoredChatMessage
 		var fromMe, hasMedia int
-		var reactRaw string
+		var metaJSON, reactRaw string
 		if err := rows.Scan(
 			&m.ID, &m.AccountID, &m.MessageID, &m.ChatJID, &m.Sender, &m.SenderName,
 			&m.Body, &m.MsgType, &fromMe, &m.Timestamp, &hasMedia, &m.MediaPath,
-			&m.MediaFilename, &m.MediaMimetype, &m.ReplyToID, &reactRaw,
+			&m.MediaFilename, &m.MediaMimetype, &metaJSON, &m.ReplyToID, &reactRaw,
 		); err == nil {
 			m.FromMe = fromMe == 1
 			m.HasMedia = hasMedia == 1
+			m.MediaAvailable = strings.TrimSpace(m.MediaPath) != "" || strings.TrimSpace(metaJSON) != ""
 			if reactRaw != "" && reactRaw != "{}" {
 				var rmap map[string]string
 				if json.Unmarshal([]byte(reactRaw), &rmap) == nil && len(rmap) > 0 {

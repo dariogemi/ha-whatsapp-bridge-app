@@ -94,7 +94,7 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertTrue(data["config_flow"])
         self.assertEqual(data["requirements"], [])
         self.assertEqual(data["iot_class"], "local_push")
-        self.assertEqual(data["version"], "2.4.0")
+        self.assertEqual(data["version"], "2.5.0")
         self.assertIn("messaging_notifications.chat_apps", data.get("categories", []))
         self.assertEqual(data.get("dependencies"), ["frontend", "http", "websocket_api"])
 
@@ -544,6 +544,42 @@ class TestClientAPIAndAssistBridge(unittest.TestCase):
         self.assertEqual(sess.calls[-1][1], {"format": "mp3"})
         self.assertEqual(res["mimetype"], "audio/mpeg")
         self.assertTrue(res["data_url"].startswith("data:audio/mpeg;base64,"))
+
+    def test_get_chat_avatar_data_url(self) -> None:
+        class _AvatarResp:
+            def __init__(self, status, headers, body):
+                self.status = status
+                self.headers = headers
+                self._body = body
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def read(self):
+                return self._body
+
+        class _AvatarSession:
+            def __init__(self, status, body):
+                self.status = status
+                self.body = body
+                self.urls = []
+
+            def get(self, url, headers=None, timeout=None):
+                self.urls.append(url)
+                return _AvatarResp(self.status, {"Content-Type": "image/jpeg"}, self.body)
+
+        client_hit = self.api.WhatsAppStudioClient(_AvatarSession(200, b"\xff\xd8\xff\xe0jpg"), "http://127.0.0.1:8765")
+        res_hit = asyncio.run(client_hit.async_get_chat_avatar_data_url("15550199999@s.whatsapp.net"))
+        self.assertTrue(res_hit["ok"])
+        self.assertTrue(res_hit["data_url"].startswith("data:image/jpeg;base64,"))
+
+        client_miss = self.api.WhatsAppStudioClient(_AvatarSession(404, b""), "http://127.0.0.1:8765")
+        res_miss = asyncio.run(client_miss.async_get_chat_avatar_data_url("15550199999@s.whatsapp.net"))
+        self.assertFalse(res_miss["ok"])
+        self.assertTrue(res_miss["not_found"])
 
 
 if __name__ == "__main__":

@@ -17,6 +17,9 @@ import (
 
 	"github.com/coder/websocket"
 	waE2E "go.mau.fi/whatsmeow/proto/waE2E"
+	waSyncAction "go.mau.fi/whatsmeow/proto/waSyncAction"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -872,4 +875,128 @@ func buildMinimalSilenceWAV(sampleRate, numSamples int) []byte {
 	_ = binary.Write(buf, binary.LittleEndian, uint32(dataSize))
 	buf.Write(make([]byte, dataSize))
 	return buf.Bytes()
+}
+
+func TestMediaAvailableFlagFavoritesListsAndAvatarEndpoint(t *testing.T) {
+	storeDir := t.TempDir()
+	ms, err := OpenMetaStore(filepath.Join(storeDir, "bridge_meta.db"))
+	if err != nil {
+		t.Fatalf("OpenMetaStore failed: %v", err)
+	}
+	defer ms.Close()
+
+	chatJID := "15550199999@s.whatsapp.net"
+	_ = ms.UpsertChatMessage(StoredChatMessage{
+		AccountID:     "default",
+		MessageID:     "MSG_LEGACY",
+		ChatJID:       chatJID,
+		MsgType:       "audio",
+		Timestamp:     100,
+		HasMedia:      true,
+		MediaMimetype: "audio/ogg",
+	})
+	_ = ms.UpsertChatMessage(StoredChatMessage{
+		AccountID:     "default",
+		MessageID:     "MSG_LAZY",
+		ChatJID:       chatJID,
+		MsgType:       "image",
+		Timestamp:     200,
+		HasMedia:      true,
+		MediaMimetype: "image/jpeg",
+		MediaMetaJSON: `{"kind":"image","direct_path":"/x"}`,
+	})
+	msgs, err := ms.ListChatMessages("default", chatJID, 10, 0)
+	if err != nil || len(msgs) != 2 {
+		t.Fatalf("expected 2 messages, got %d err=%v", len(msgs), err)
+	}
+	if msgs[0].MediaAvailable {
+		t.Fatalf("expected legacy uncached message MediaAvailable=false")
+	}
+	if !msgs[1].MediaAvailable {
+		t.Fatalf("expected lazy-downloadable message MediaAvailable=true")
+	}
+
+	cfg := defaultConfig()
+	mgr := NewBridgeManager(cfg, "", true, storeDir, ms)
+	defer mgr.Close()
+
+	// Unnamed UNREAD preset must be marked inactive; unnamed FAVORITES -> "Favoritos"; custom "Trabajo" kept active
+	mgr.handleLabelEditEvent(&events.LabelEdit{
+		LabelID: "1",
+		Action:  &waSyncAction.LabelEditAction{Type: waSyncAction.LabelEditAction_UNREAD.Enum()},
+	})
+	mgr.handleLabelEditEvent(&events.LabelEdit{
+		LabelID: "fav_empty",
+		Action:  &waSyncAction.LabelEditAction{Type: waSyncAction.LabelEditAction_FAVORITES.Enum()},
+	})
+	mgr.handleLabelEditEvent(&events.LabelEdit{
+		LabelID: "10",
+		Action: &waSyncAction.LabelEditAction{
+			Name: proto.String("Trabajo"),
+			Type: waSyncAction.LabelEditAction_CUSTOM.Enum(),
+		},
+	})
+	// Raw FavoritesAction sync + LabelReorderingAction
+	mgr.handleRawAppStateEvent(nil, &events.AppState{
+		SyncActionValue: &waSyncAction.SyncActionValue{
+			FavoritesAction: &waSyncAction.FavoritesAction{
+				Favorites: []*waSyncAction.FavoritesAction_Favorite{
+					{ID: proto.String(chatJID)},
+				},
+			},
+			LabelReorderingAction: &waSyncAction.LabelReorderingAction{
+				SortedLabelIDs: []int32{10},
+			},
+		},
+	})
+
+	lists, lerr := ms.ListChatLists("default")
+	if lerr != nil {
+		t.Fatalf("ListChatLists failed: %v", lerr)
+	}
+	foundFav := false
+	foundWork := false
+	for _, l := range lists {
+		if l.ListID == "1" {
+			t.Fatalf("expected unnamed UNREAD preset excluded from active lists, got %+v", l)
+		}
+		if l.ListID == "favorites" && l.Name == "Favoritos" && l.Count == 1 {
+			foundFav = true
+		}
+		if l.ListID == "10" && l.Name == "Trabajo" && l.OrderIndex == 0 {
+			foundWork = true
+		}
+	}
+	if !foundFav || !foundWork {
+		t.Fatalf("expected Favoritos (count=1) and ordered Trabajo list, got %+v", lists)
+	}
+
+	// Verify /api/chats/{jid}/avatar 404 -> cached JPEG 200 -> invalidate 404
+	mux := mgr.buildMux()
+	wMiss := httptest.NewRecorder()
+	mux.ServeHTTP(wMiss, httptest.NewRequest(http.MethodGet, "/api/chats/15550199999%40s.whatsapp.net/avatar", nil))
+	if wMiss.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 when avatar uncached & offline, got %d", wMiss.Code)
+	}
+
+	avPath := avatarCacheFilePath(storeDir, chatJID)
+	if err := os.MkdirAll(filepath.Dir(avPath), 0755); err != nil {
+		t.Fatalf("mkdir avatars: %v", err)
+	}
+	jpegBytes := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0x00, 0x01}
+	if err := os.WriteFile(avPath, jpegBytes, 0644); err != nil {
+		t.Fatalf("write avatar: %v", err)
+	}
+	wHit := httptest.NewRecorder()
+	mux.ServeHTTP(wHit, httptest.NewRequest(http.MethodGet, "/api/chats/15550199999%40s.whatsapp.net/avatar", nil))
+	if wHit.Code != http.StatusOK || !strings.HasPrefix(wHit.Header().Get("Content-Type"), "image/jpeg") || !bytes.Equal(wHit.Body.Bytes(), jpegBytes) {
+		t.Fatalf("expected 200 JPEG avatar hit, got code=%d ct=%q len=%d", wHit.Code, wHit.Header().Get("Content-Type"), wHit.Body.Len())
+	}
+
+	mgr.invalidateAvatarCache(types.JID{User: "15550199999", Server: types.DefaultUserServer}.String())
+	wCleared := httptest.NewRecorder()
+	mux.ServeHTTP(wCleared, httptest.NewRequest(http.MethodGet, "/api/chats/15550199999%40s.whatsapp.net/avatar", nil))
+	if wCleared.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 after invalidateAvatarCache, got %d", wCleared.Code)
+	}
 }

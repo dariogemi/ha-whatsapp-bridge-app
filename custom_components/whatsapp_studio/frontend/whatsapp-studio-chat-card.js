@@ -1,6 +1,6 @@
-/* WhatsApp Bridge Studio — Full-Screen WhatsApp Web Dashboard Card (v2.4.0) */
+/* WhatsApp Bridge Studio — Full-Screen WhatsApp Web Dashboard Card (v2.5.0) */
 (() => {
-  const CARD_VERSION = "2.4.0";
+  const CARD_VERSION = "2.5.0";
 
   const AVATAR_PALETTE = [
     "#00a884",
@@ -62,7 +62,7 @@
   function needsMp3Fallback() {
     try {
       const a = document.createElement("audio");
-      return !a || a.canPlayType('audio/ogg; codecs="opus"') === "";
+      return !a || a.canPlayType('audio/ogg; codecs="opus"') !== "probably";
     } catch (_) {
       return false;
     }
@@ -240,6 +240,9 @@
       this._mediaCache = new Map(); // message_id -> { data_url, mimetype, object_url }
       this._mediaLoading = new Set();
       this._blobUrls = [];
+      this._avatarCache = new Map(); // chat_jid -> "pending" | "none" | url
+      this._avatarQueue = [];
+      this._avatarActive = 0;
       this._showEmoji = false;
       this._showNewChat = false;
       this._showPollModal = false;
@@ -708,6 +711,51 @@
       }
     }
 
+    _requestAvatar(jid) {
+      if (!jid || this._avatarCache.has(jid)) return;
+      if (this._avatarQueue.includes(jid)) return;
+      this._avatarCache.set(jid, "pending");
+      this._avatarQueue.push(jid);
+      this._pumpAvatarQueue();
+    }
+
+    _pumpAvatarQueue() {
+      while (this._avatarActive < 4 && this._avatarQueue.length > 0) {
+        const jid = this._avatarQueue.shift();
+        this._avatarActive++;
+        (async () => {
+          try {
+            const payload = { type: "whatsapp_studio/avatar", chat_jid: jid };
+            if (this._selectedEntryId) payload.entry_id = this._selectedEntryId;
+            const res = await this._callWS(payload);
+            if (res?.data_url) {
+              const objUrl = dataUrlToObjectUrl(res.data_url);
+              if (objUrl && objUrl.startsWith("blob:")) this._blobUrls.push(objUrl);
+              const finalUrl = objUrl || res.data_url;
+              this._avatarCache.set(jid, finalUrl);
+              this._applyAvatarDom(jid, finalUrl);
+            } else {
+              this._avatarCache.set(jid, "none");
+            }
+          } catch (_) {
+            this._avatarCache.set(jid, "none");
+          } finally {
+            this._avatarActive--;
+            this._pumpAvatarQueue();
+          }
+        })();
+      }
+    }
+
+    _applyAvatarDom(jid, url) {
+      if (!this.shadowRoot || !url || url === "none" || url === "pending") return;
+      this.shadowRoot.querySelectorAll(".avatar[data-avatar-jid]").forEach((el) => {
+        if (el.getAttribute("data-avatar-jid") === jid) {
+          el.innerHTML = `<img class="avatar-img" src="${url}" alt="" />`;
+        }
+      });
+    }
+
     async _sendMessage() {
       if (this._sending || !this._selectedChatJid) return;
       const input = this.shadowRoot.querySelector("#composerInput");
@@ -952,10 +1000,8 @@
             background: var(--wa-panel); color: var(--wa-text); font-size: 13px;
           }
           .filter-row {
-            display: flex; gap: 6px; margin-top: 8px;
-            overflow-x: auto; scrollbar-width: none; padding-bottom: 2px;
+            display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; padding-bottom: 2px;
           }
-          .filter-row::-webkit-scrollbar { display: none; }
           .chip {
             padding: 4px 10px; border-radius: 999px; border: none; cursor: pointer;
             background: var(--wa-panel); color: var(--wa-muted); font-size: 12px; font-weight: 500;
@@ -981,8 +1027,9 @@
           .avatar {
             width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0;
             display: flex; align-items: center; justify-content: center;
-            color: #fff; font-weight: 700; font-size: 15px;
+            color: #fff; font-weight: 700; font-size: 15px; overflow: hidden; position: relative;
           }
+          .avatar-img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
           .avatar.sm { width: 38px; height: 38px; font-size: 13px; }
           .chat-meta { flex: 1; min-width: 0; }
           .chat-top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
@@ -1287,6 +1334,8 @@
         this._selectedChatJid = "";
         this._showArchived = false;
         this._messages = [];
+        this._avatarCache.clear();
+        this._avatarQueue = [];
         this._loadChats(false);
         this._renderChatHeader();
         this._renderMessages(true);
@@ -1318,8 +1367,12 @@
         ["groups", "Groups"],
       ];
       for (const l of this._lists || []) {
+        const rawName = String(l.name || "").trim();
+        const name = rawName || (l.list_type === "FAVORITES" ? "Favoritos" : "");
+        if (!name) continue;
         const icon = l.list_type === "FAVORITES" ? "⭐ " : "";
-        const label = `${icon}${l.name || l.list_id}`;
+        const countStr = Number(l.count || 0) > 0 ? ` (${l.count})` : "";
+        const label = `${icon}${name}${countStr}`;
         defs.push([`list:${l.list_id}`, label]);
       }
       if (!defs.some(([k]) => k === this._filter)) {
@@ -1420,9 +1473,14 @@
         const isMuted = Number(c.mute_end_time || 0) < 0 || Number(c.mute_end_time || 0) > nowSec;
         const flags = `${c.pinned ? "📌" : ""}${isMuted ? "🔇" : ""}`;
         const fallbackPreview = c.is_channel ? "WhatsApp channel" : (c.is_group ? "Group chat" : "Contact · tap to message");
+        const avCached = this._avatarCache.get(c.chat_jid);
+        const avInner =
+          avCached && avCached !== "pending" && avCached !== "none"
+            ? `<img class="avatar-img" src="${avCached}" alt="" />`
+            : escapeHtml(initialsFor(title, c.chat_jid));
         return `
           <div class="chat-row ${active}" data-jid="${escapeHtml(c.chat_jid)}">
-            <div class="avatar" style="background:${bg}">${escapeHtml(initialsFor(title, c.chat_jid))}</div>
+            <div class="avatar" data-avatar-jid="${escapeHtml(c.chat_jid)}" style="background:${bg}">${avInner}</div>
             <div class="chat-meta">
               <div class="chat-top">
                 <div class="chat-name">${escapeHtml(title)}</div>
@@ -1453,6 +1511,12 @@
       el.querySelectorAll(".chat-row").forEach((row) =>
         row.addEventListener("click", () => this._selectChat(row.getAttribute("data-jid")))
       );
+      for (const c of items.slice(0, 40)) {
+        this._requestAvatar(c.chat_jid);
+      }
+      for (const c of contactMatches.slice(0, 20)) {
+        this._requestAvatar(c.chat_jid);
+      }
     }
 
     _renderChatHeader() {
@@ -1472,11 +1536,17 @@
         };
       const title = displayChatTitle(chat);
       const bg = hashColor(this._selectedChatJid);
+      const avCached = this._avatarCache.get(this._selectedChatJid);
+      const avInner =
+        avCached && avCached !== "pending" && avCached !== "none"
+          ? `<img class="avatar-img" src="${avCached}" alt="" />`
+          : escapeHtml(initialsFor(title, this._selectedChatJid));
+      this._requestAvatar(this._selectedChatJid);
 
       hdr.innerHTML = `
         <div class="hdr-left">
           <button class="icon-btn back-btn" id="btnBack" title="Back">←</button>
-          <div class="avatar sm" style="background:${bg}">${escapeHtml(initialsFor(title, this._selectedChatJid))}</div>
+          <div class="avatar sm" data-avatar-jid="${escapeHtml(this._selectedChatJid)}" style="background:${bg}">${avInner}</div>
           <div style="min-width:0">
             <div class="hdr-title">${escapeHtml(title)}</div>
             <div class="hdr-sub">${escapeHtml(this._selectedChatJid)}</div>
@@ -1557,33 +1627,44 @@
         if (m.has_media) {
           const mimeHint = (m.media_mimetype || "").toLowerCase();
           const isAudio = m.msg_type === "audio" || m.msg_type === "ptt" || mimeHint.startsWith("audio/");
-          const cached = this._mediaCache.get(m.message_id);
-          if (!cached) {
-            this._ensureMediaLoaded(m.message_id, isAudio);
-          }
-          if (cached?.data_url) {
-            const srcUrl = cached.object_url || cached.data_url;
-            const mime = (cached.mimetype || mimeHint).toLowerCase();
-            if (mime.startsWith("image/")) {
-              mediaHtml = `<img class="media-img" src="${srcUrl}" data-zoom="${srcUrl}" alt="photo" />`;
-            } else if (mime.startsWith("audio/") || isAudio) {
-              mediaHtml = `
-                <div class="audio-wrap">
-                  <audio class="media-audio" controls preload="metadata" src="${srcUrl}"></audio>
-                  <button type="button" class="speed-btn" data-speed-btn title="Playback speed">1x</button>
-                </div>
-              `;
-            } else if (mime.startsWith("video/")) {
-              mediaHtml = `<video class="media-img" controls preload="metadata" src="${srcUrl}"></video>`;
-            } else {
-              mediaHtml = `<a class="media-doc" href="${srcUrl}" download="${escapeHtml(m.media_filename || "file")}">📄 ${escapeHtml(m.media_filename || "Download file")}</a>`;
-            }
-          } else if (this._mediaLoading.has(m.message_id)) {
-            mediaHtml = `<div class="quote-box">⏳ Loading ${isAudio ? "audio" : "media"}...</div>`;
-          } else if (cached?.unavailable) {
-            mediaHtml = `<div class="quote-box">📎 ${escapeHtml(m.media_filename || m.msg_type || "media")} <button type="button" class="retry-media-btn" data-retry-media="${escapeHtml(m.message_id)}" data-is-audio="${isAudio ? "1" : "0"}">↻ Retry</button></div>`;
+          if (m.media_available === false) {
+            const label = isAudio
+              ? "🎙️ Audio anterior (sin caché)"
+              : mimeHint.startsWith("image/") || m.msg_type === "image"
+                ? "🖼️ Imagen anterior (sin caché)"
+                : mimeHint.startsWith("video/") || m.msg_type === "video"
+                  ? "🎬 Video anterior (sin caché)"
+                  : `📎 ${escapeHtml(m.media_filename || m.msg_type || "Archivo")} (sin caché)`;
+            mediaHtml = `<div class="quote-box">${label}</div>`;
           } else {
-            mediaHtml = `<div class="quote-box">📎 ${escapeHtml(m.media_filename || m.msg_type || "media")}</div>`;
+            const cached = this._mediaCache.get(m.message_id);
+            if (!cached) {
+              this._ensureMediaLoaded(m.message_id, isAudio);
+            }
+            if (cached?.data_url) {
+              const srcUrl = cached.object_url || cached.data_url;
+              const mime = (cached.mimetype || mimeHint).toLowerCase();
+              if (mime.startsWith("image/")) {
+                mediaHtml = `<img class="media-img" src="${srcUrl}" data-zoom="${srcUrl}" alt="photo" />`;
+              } else if (mime.startsWith("audio/") || isAudio) {
+                mediaHtml = `
+                  <div class="audio-wrap">
+                    <audio class="media-audio" controls preload="metadata" src="${srcUrl}"></audio>
+                    <button type="button" class="speed-btn" data-speed-btn title="Playback speed">1x</button>
+                  </div>
+                `;
+              } else if (mime.startsWith("video/")) {
+                mediaHtml = `<video class="media-img" controls preload="metadata" src="${srcUrl}"></video>`;
+              } else {
+                mediaHtml = `<a class="media-doc" href="${srcUrl}" download="${escapeHtml(m.media_filename || "file")}">📄 ${escapeHtml(m.media_filename || "Download file")}</a>`;
+              }
+            } else if (this._mediaLoading.has(m.message_id)) {
+              mediaHtml = `<div class="quote-box">⏳ Loading ${isAudio ? "audio" : "media"}...</div>`;
+            } else if (cached?.unavailable) {
+              mediaHtml = `<div class="quote-box">📎 ${escapeHtml(m.media_filename || m.msg_type || "media")} <button type="button" class="retry-media-btn" data-retry-media="${escapeHtml(m.message_id)}" data-is-audio="${isAudio ? "1" : "0"}">↻ Retry</button></div>`;
+            } else {
+              mediaHtml = `<div class="quote-box">📎 ${escapeHtml(m.media_filename || m.msg_type || "media")}</div>`;
+            }
           }
         }
 

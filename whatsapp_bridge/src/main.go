@@ -88,6 +88,9 @@ type BridgeManager struct {
 	groupsFetchedAt   time.Time
 	logs              *RingLogger
 	restarting        bool
+	avatarMu          sync.Mutex
+	avatarMiss        map[string]time.Time
+	avatarSem         chan struct{}
 }
 
 func newManagedBridge(
@@ -125,8 +128,10 @@ func newManagedBridge(
 		meta:      meta,
 		hub:       hub,
 		state:     "starting",
-		startedAt: time.Now(),
-		logs:      logs,
+		startedAt:  time.Now(),
+		logs:       logs,
+		avatarMiss: make(map[string]time.Time),
+		avatarSem:  make(chan struct{}, 4),
 	}
 	mgr.bcast = NewBroadcastQueue(mgr)
 	return mgr
@@ -287,6 +292,10 @@ func (m *BridgeManager) attachFreshClient() error {
 			go m.handleLabelEditEvent(v)
 		case *events.LabelAssociationChat:
 			go m.handleLabelAssociationChatEvent(client, v)
+		case *events.AppState:
+			go m.handleRawAppStateEvent(client, v)
+		case *events.Picture:
+			go m.invalidateAvatarCache(v.JID.String())
 		}
 	})
 
