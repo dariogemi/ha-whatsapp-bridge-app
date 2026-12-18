@@ -224,13 +224,16 @@ class WhatsAppStudioClient:
         encoded = quote(chat_jid, safe="")
         return await self._request("POST", f"/api/chats/{encoded}/read", payload={}, timeout_sec=15)
 
-    async def async_get_media_data_url(self, message_id: str) -> dict[str, Any]:
+    async def async_get_media_data_url(
+        self, message_id: str, fmt: str = ""
+    ) -> dict[str, Any]:
         encoded = quote(message_id, safe="")
         url = f"{self.http_base}/api/media/{encoded}"
+        params = {"format": fmt} if fmt else None
         timeout = aiohttp.ClientTimeout(total=30)
         try:
             async with self._session.get(
-                url, headers=self.build_headers(), timeout=timeout
+                url, headers=self.build_headers(), params=params, timeout=timeout
             ) as resp:
                 if resp.status in (401, 403):
                     raise BridgeAuthError(f"Unauthorized (HTTP {resp.status}) fetching media")

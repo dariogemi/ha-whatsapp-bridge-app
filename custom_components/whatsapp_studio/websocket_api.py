@@ -354,6 +354,7 @@ async def ws_mark_read(
         vol.Required("type"): "whatsapp_studio/media",
         vol.Optional("entry_id"): str,
         vol.Required("message_id"): str,
+        vol.Optional("format", default=""): str,
     }
 )
 @websocket_api.async_response
@@ -367,7 +368,10 @@ async def ws_get_media(
         connection.send_error(msg["id"], "not_found", "No WhatsApp Bridge Studio instance configured.")
         return
     try:
-        res = await coord.client.async_get_media_data_url(msg["message_id"])
+        res = await coord.client.async_get_media_data_url(
+            msg["message_id"],
+            fmt=str(msg.get("format", "") or ""),
+        )
         connection.send_result(msg["id"], res)
     except BridgeAPIError as err:
         connection.send_error(msg["id"], "bridge_error", str(err))

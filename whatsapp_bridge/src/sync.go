@@ -215,6 +215,7 @@ func (m *BridgeManager) handleHistorySync(cli *whatsmeow.Client, evt *events.His
 				HasMedia:      hasMedia,
 				MediaFilename: mFname,
 				MediaMimetype: mMime,
+				MediaMetaJSON: extractMediaDownloadMeta(inner),
 				ChatName:      name,
 				IsGroup:       isGroup,
 				IsChannel:     isChannel,

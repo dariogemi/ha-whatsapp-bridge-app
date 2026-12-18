@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -376,9 +377,9 @@ func (m *BridgeManager) handleMediaByID(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	mediaPath, fname, mimeType, err := m.meta.GetMessageMedia(m.AccountID(), msgID)
-	if err == sql.ErrNoRows || strings.TrimSpace(mediaPath) == "" {
-		writeJSON(w, http.StatusNotFound, map[string]interface{}{"ok": false, "details": "media not found or media_download_path is not configured"})
+	mediaPath, fname, mimeType, mediaMetaJSON, err := m.meta.GetMessageMediaFull(m.AccountID(), msgID)
+	if err == sql.ErrNoRows {
+		writeJSON(w, http.StatusNotFound, map[string]interface{}{"ok": false, "details": "media not found"})
 		return
 	}
 	if err != nil {
@@ -387,37 +388,119 @@ func (m *BridgeManager) handleMediaByID(w http.ResponseWriter, r *http.Request) 
 	}
 
 	m.mu.RLock()
-	dlPath := m.cfg.MediaDownloadPath
+	cfgCopy := m.cfg
+	dlPath := cfgCopy.MediaDownloadPath
 	stDir := m.storeDir
 	ha := m.haManaged
+	cli := m.client
 	m.mu.RUnlock()
 
-	safePath, err := validateLocalMediaPath(mediaPath, dlPath, stDir, ha)
-	if err != nil {
-		writeJSON(w, http.StatusForbidden, map[string]interface{}{"ok": false, "details": err.Error()})
-		return
+	var data []byte
+	var safePath string
+	needLazyDownload := strings.TrimSpace(mediaPath) == ""
+	if !needLazyDownload {
+		var verr error
+		safePath, verr = validateLocalMediaPath(mediaPath, dlPath, stDir, ha)
+		if verr != nil {
+			writeJSON(w, http.StatusForbidden, map[string]interface{}{"ok": false, "details": verr.Error()})
+			return
+		}
+		var rerr error
+		data, rerr = os.ReadFile(safePath)
+		if rerr != nil {
+			needLazyDownload = true
+		}
 	}
 
-	data, err := os.ReadFile(safePath)
-	if err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]interface{}{"ok": false, "details": "media file missing on disk"})
-		return
+	if needLazyDownload {
+		if strings.TrimSpace(mediaMetaJSON) == "" || cli == nil || !cli.IsConnected() || !cli.IsLoggedIn() {
+			writeJSON(w, http.StatusNotFound, map[string]interface{}{"ok": false, "details": "media file missing on disk and unavailable for download"})
+			return
+		}
+		dlMsg, meta, derr := buildDownloadableFromMeta(mediaMetaJSON)
+		if derr != nil {
+			writeJSON(w, http.StatusNotFound, map[string]interface{}{"ok": false, "details": derr.Error()})
+			return
+		}
+		dctx, dcancel := context.WithTimeout(r.Context(), 30*time.Second)
+		raw, dlErr := cli.Download(dctx, dlMsg)
+		dcancel()
+		if dlErr != nil || len(raw) == 0 {
+			writeJSON(w, http.StatusBadGateway, map[string]interface{}{"ok": false, "details": fmt.Sprintf("lazy media download failed: %v", dlErr)})
+			return
+		}
+		data = raw
+		if strings.TrimSpace(mimeType) == "" {
+			mimeType = meta.Mimetype
+		}
+		if strings.TrimSpace(fname) == "" {
+			fname = meta.Filename
+		}
+		if cacheDir := effectiveMediaDir(cfgCopy, stDir); cacheDir != "" {
+			if savedPath, savedName, serr := saveMediaToCache(cacheDir, msgID, fname, mimeType, defaultExtForMime(mimeType), data); serr == nil {
+				safePath = savedPath
+				if strings.TrimSpace(fname) == "" {
+					fname = savedName
+				}
+				_ = m.meta.UpdateMessageMediaPath(m.AccountID(), msgID, savedPath, fname, mimeType)
+			}
+		}
 	}
 
-	if strings.TrimSpace(mimeType) == "" {
+	if strings.TrimSpace(mimeType) == "" && safePath != "" {
 		mimeType = mime.TypeByExtension(filepath.Ext(safePath))
 	}
 	if strings.TrimSpace(mimeType) == "" {
 		mimeType = http.DetectContentType(data)
 	}
-	if strings.TrimSpace(fname) == "" {
+	if strings.TrimSpace(fname) == "" && safePath != "" {
 		fname = filepath.Base(safePath)
 	}
-	fname = strings.ReplaceAll(fname, `"`, "")
+	if strings.TrimSpace(fname) == "" {
+		fname = msgID + defaultExtForMime(mimeType)
+	}
 
+	if strings.EqualFold(strings.TrimSpace(r.URL.Query().Get("format")), "mp3") &&
+		strings.HasPrefix(strings.ToLower(mimeType), "audio/") &&
+		!strings.Contains(strings.ToLower(mimeType), "mpeg") {
+		sidecar := ""
+		if safePath != "" {
+			sidecar = safePath + ".mp3"
+		}
+		var mp3Data []byte
+		if sidecar != "" {
+			if cachedMP3, cerr := os.ReadFile(sidecar); cerr == nil && len(cachedMP3) > 0 {
+				mp3Data = cachedMP3
+			}
+		}
+		if len(mp3Data) == 0 {
+			inExt := filepath.Ext(safePath)
+			if inExt == "" {
+				inExt = defaultExtForMime(mimeType)
+			}
+			if converted, terr := transcodeToMP3(r.Context(), data, inExt); terr == nil && len(converted) > 0 {
+				mp3Data = converted
+				if sidecar != "" {
+					_ = os.WriteFile(sidecar, mp3Data, 0644)
+				}
+			} else if terr != nil {
+				m.logs.Add("warn", fmt.Sprintf("MP3 fallback transcode failed for %s: %v", msgID, terr))
+			}
+		}
+		if len(mp3Data) > 0 {
+			data = mp3Data
+			mimeType = "audio/mpeg"
+			base := strings.TrimSuffix(fname, filepath.Ext(fname))
+			if base == "" {
+				base = msgID
+			}
+			fname = base + ".mp3"
+		}
+	}
+
+	fname = strings.ReplaceAll(fname, `"`, "")
 	w.Header().Set("Content-Type", mimeType)
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="%s"`, fname))
 	w.Header().Set("Cache-Control", "private, max-age=3600")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(data)
+	http.ServeContent(w, r, fname, time.Time{}, bytes.NewReader(data))
 }

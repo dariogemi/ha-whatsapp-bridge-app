@@ -8,10 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"mime"
 	"net/http"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -235,8 +232,8 @@ func (m *BridgeManager) downloadIncomingMedia(ctx context.Context, cli *whatsmeo
 		return "", "", "", false
 	}
 
-	dlDir := strings.TrimSpace(cfg.MediaDownloadPath)
-	if dlDir == "" || hasPathPrefix(dlDir, "/config/www") {
+	dlDir := effectiveMediaDir(cfg, m.storeDir)
+	if dlDir == "" || hasPathPrefix(strings.TrimSpace(cfg.MediaDownloadPath), "/config/www") {
 		return "", "", mimeType, true
 	}
 
@@ -257,37 +254,12 @@ func (m *BridgeManager) downloadIncomingMedia(ctx context.Context, cli *whatsmeo
 		return "", "", mimeType, true
 	}
 
-	if err := os.MkdirAll(dlDir, 0755); err != nil {
-		m.logs.Add("warn", fmt.Sprintf("Failed creating media_download_path %s: %v", dlDir, err))
+	outPath, outName, saveErr := saveMediaToCache(dlDir, msgID, origFilename, mimeType, defaultExt, data)
+	if saveErr != nil {
+		m.logs.Add("warn", fmt.Sprintf("Failed saving media file: %v", saveErr))
 		return "", "", mimeType, true
 	}
-
-	ext := filepath.Ext(origFilename)
-	if ext == "" && mimeType != "" {
-		if exts, _ := mime.ExtensionsByType(strings.Split(mimeType, ";")[0]); len(exts) > 0 {
-			ext = exts[0]
-		}
-	}
-	if ext == "" {
-		ext = defaultExt
-	}
-	cleanID := safeIDRe.ReplaceAllString(msgID, "_")
-	outName := fmt.Sprintf("%d_%s%s", time.Now().Unix(), cleanID, ext)
-	if origFilename != "" {
-		base := safeIDRe.ReplaceAllString(strings.TrimSuffix(filepath.Base(origFilename), ext), "_")
-		if len(base) > 40 {
-			base = base[:40]
-		}
-		if base != "" {
-			outName = fmt.Sprintf("%d_%s_%s%s", time.Now().Unix(), cleanID, base, ext)
-		}
-	}
-	outPath := filepath.Join(dlDir, outName)
-	if err := os.WriteFile(outPath, data, 0644); err != nil {
-		m.logs.Add("warn", fmt.Sprintf("Failed saving media file %s: %v", outPath, err))
-		return "", "", mimeType, true
-	}
-	return filepath.ToSlash(outPath), outName, mimeType, true
+	return outPath, outName, mimeType, true
 }
 
 func (m *BridgeManager) emitInboundEvent(eventType string, payload map[string]interface{}) {
@@ -514,6 +486,7 @@ func (m *BridgeManager) handleIncomingMessage(cli *whatsmeow.Client, evt *events
 			MediaPath:     mediaPath,
 			MediaFilename: mediaFilename,
 			MediaMimetype: mediaMime,
+			MediaMetaJSON: extractMediaDownloadMeta(evt.Message),
 			ReplyToID:     replyToID,
 			ChatName:      chatName,
 			IsGroup:       isGroup,
@@ -604,22 +577,13 @@ func (m *BridgeManager) handleIncomingMessage(cli *whatsmeow.Client, evt *events
 func (m *BridgeManager) startRetentionLoop(stopCh <-chan struct{}) {
 	runOnce := func() {
 		m.mu.RLock()
-		dlDir := strings.TrimSpace(m.cfg.MediaDownloadPath)
-		days := m.cfg.MediaRetentionDays
+		cfgCopy := m.cfg
+		stDir := m.storeDir
+		days := cfgCopy.MediaRetentionDays
 		m.mu.RUnlock()
 
-		if dlDir != "" && days > 0 && !hasPathPrefix(dlDir, "/config/www") {
-			cutoff := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
-			if entries, err := os.ReadDir(dlDir); err == nil {
-				for _, e := range entries {
-					if e.IsDir() {
-						continue
-					}
-					if info, ierr := e.Info(); ierr == nil && info.ModTime().Before(cutoff) {
-						_ = os.Remove(filepath.Join(dlDir, e.Name()))
-					}
-				}
-			}
+		if dlDir := effectiveMediaDir(cfgCopy, stDir); dlDir != "" && days > 0 {
+			_ = pruneExpiredMedia(dlDir, days)
 		}
 		if m.meta != nil {
 			_ = m.meta.CleanupOldPolls(90)

@@ -308,12 +308,14 @@ func (m *BridgeManager) sendMediaBytes(ctx context.Context, recipientJID types.J
 
 	msg := &waE2E.Message{}
 	isAudio := false
+	savedName := strings.TrimSpace(filename)
 
 	if len(mediaData) > 0 {
 		cleanName := filepath.Base(strings.ReplaceAll(strings.TrimSpace(filename), "\\", "/"))
 		if cleanName == "." || cleanName == "/" || cleanName == "" {
 			cleanName = "archivo"
 		}
+		savedName = cleanName
 		ext := strings.ToLower(filepath.Ext(cleanName))
 		if mimeType == "" {
 			mimeType = mime.TypeByExtension(ext)
@@ -333,9 +335,44 @@ func (m *BridgeManager) sendMediaBytes(ctx context.Context, recipientJID types.J
 			waType, baseMime = whatsmeow.MediaDocument, "image/gif"
 		case ext == ".mp4" || baseMime == "video/mp4":
 			waType, baseMime = whatsmeow.MediaVideo, "video/mp4"
-		case ext == ".ogg" || baseMime == "audio/ogg":
+		case ext == ".ogg" || ext == ".opus" || baseMime == "audio/ogg":
 			waType, baseMime = whatsmeow.MediaAudio, "audio/ogg; codecs=opus"
 			isAudio = true
+		case isAudioCandidate(ext, baseMime, cleanName):
+			if oggData, terr := transcodeToOggOpus(ctx, mediaData, ext); terr == nil && len(oggData) > 0 {
+				mediaData = oggData
+				waType, baseMime = whatsmeow.MediaAudio, "audio/ogg; codecs=opus"
+				isAudio = true
+				baseStem := strings.TrimSuffix(cleanName, filepath.Ext(cleanName))
+				if baseStem == "" {
+					baseStem = "voice_note"
+				}
+				cleanName = baseStem + ".ogg"
+				savedName = cleanName
+			} else {
+				if terr != nil {
+					m.logs.Add("warn", fmt.Sprintf("Audio PTT transcode skipped (%s): %v", cleanName, terr))
+				}
+				switch ext {
+				case ".mp3", ".m4a", ".aac", ".wav":
+					waType = whatsmeow.MediaAudio
+					if baseMime == "" {
+						if ext == ".mp3" {
+							baseMime = "audio/mpeg"
+						} else if ext == ".m4a" || ext == ".aac" {
+							baseMime = "audio/mp4"
+						} else {
+							baseMime = "audio/wav"
+						}
+					}
+					isAudio = true
+				default:
+					waType = whatsmeow.MediaDocument
+					if baseMime == "" {
+						baseMime = "audio/webm"
+					}
+				}
+			}
 		default:
 			waType = whatsmeow.MediaDocument
 			if ext == ".pdf" || baseMime == "" {
@@ -474,6 +511,23 @@ func (m *BridgeManager) sendMediaBytes(ctx context.Context, recipientJID types.J
 	isChannel := recipientJID.Server == types.NewsletterServer
 	chatName := m.resolveChatName(ctx, recipientJID)
 	nowTS := time.Now().Unix()
+
+	savedPath := ""
+	if len(mediaData) > 0 {
+		m.mu.RLock()
+		cfgCopy := m.cfg
+		stDir := m.storeDir
+		m.mu.RUnlock()
+		if dlDir := effectiveMediaDir(cfgCopy, stDir); dlDir != "" {
+			if p, sName, serr := saveMediaToCache(dlDir, string(sendResp.ID), savedName, outMime, defaultExtForMime(outMime), mediaData); serr == nil {
+				savedPath = p
+				if savedName == "" {
+					savedName = sName
+				}
+			}
+		}
+	}
+
 	if m.meta != nil {
 		_ = m.meta.UpsertChatMessage(StoredChatMessage{
 			AccountID:     m.AccountID(),
@@ -485,7 +539,8 @@ func (m *BridgeManager) sendMediaBytes(ctx context.Context, recipientJID types.J
 			FromMe:        true,
 			Timestamp:     nowTS,
 			HasMedia:      len(mediaData) > 0,
-			MediaFilename: filename,
+			MediaPath:     savedPath,
+			MediaFilename: savedName,
 			MediaMimetype: outMime,
 			ReplyToID:     opts.ReplyToID,
 			ChatName:      chatName,
@@ -507,8 +562,8 @@ func (m *BridgeManager) sendMediaBytes(ctx context.Context, recipientJID types.J
 			"timestamp":  nowTS,
 			"has_media":  len(mediaData) > 0,
 		}
-		if filename != "" {
-			sentPayload["media_filename"] = filename
+		if savedName != "" {
+			sentPayload["media_filename"] = savedName
 		}
 		if outMime != "" {
 			sentPayload["media_mimetype"] = outMime

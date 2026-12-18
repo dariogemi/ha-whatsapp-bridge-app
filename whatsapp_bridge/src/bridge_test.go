@@ -9,12 +9,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
+	waE2E "go.mau.fi/whatsmeow/proto/waE2E"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestCheckAPIKeyAndIngressSecurity(t *testing.T) {
@@ -722,4 +725,151 @@ func TestResolveTargetGroupNameInRecipientAndContactsSeparation(t *testing.T) {
 	if len(resp.Contacts) != 1 || resp.Contacts[0].ChatJID != "120363012345678901@g.us" {
 		t.Fatalf("expected cached group in contacts directory, got %+v", resp.Contacts)
 	}
+}
+
+func TestAudioCacheMetaRangeAndOptionalFFmpeg(t *testing.T) {
+	storeDir := t.TempDir()
+	cfg := defaultConfig()
+
+	// 1. effectiveMediaDir falls back to <storeDir>/media when media_download_path is empty or points inside /config/www
+	gotDir := effectiveMediaDir(cfg, storeDir)
+	wantDir := filepath.Join(storeDir, "media")
+	if gotDir != wantDir {
+		t.Fatalf("expected %s, got %s", wantDir, gotDir)
+	}
+	if safeFallback := effectiveMediaDir(AppConfig{MediaDownloadPath: "/config/www/private"}, storeDir); safeFallback != wantDir {
+		t.Fatalf("expected /config/www media_download_path to fall back to %s, got %s", wantDir, safeFallback)
+	}
+
+	// 2. validateLocalMediaPath allows <storeDir>/media even with haManaged=true while blocking DB/config/outside/traversal
+	voiceFile := filepath.Join(wantDir, "voice.ogg")
+	if err := os.MkdirAll(wantDir, 0755); err != nil {
+		t.Fatalf("mkdir wantDir: %v", err)
+	}
+	if err := os.WriteFile(voiceFile, []byte("OggSfakevoicebytes"), 0644); err != nil {
+		t.Fatalf("write voiceFile: %v", err)
+	}
+	if _, err := validateLocalMediaPath(voiceFile, "", storeDir, true); err != nil {
+		t.Fatalf("expected internal media cache allowed with haManaged=true, got %v", err)
+	}
+	for _, blocked := range []string{
+		filepath.Join(storeDir, "whatsapp.db"),
+		filepath.Join(storeDir, "bridge_meta.db"),
+		"/etc/passwd",
+		filepath.Join(wantDir, "..", "whatsapp.db"),
+		filepath.Join(wantDir, "..", "options.json"),
+	} {
+		if _, err := validateLocalMediaPath(blocked, "", storeDir, true); err == nil {
+			t.Fatalf("expected %s to remain blocked", blocked)
+		}
+	}
+
+	// 3. isAudioCandidate & extractMediaDownloadMeta + buildDownloadableFromMeta
+	if !isAudioCandidate(".webm", "audio/webm; codecs=opus", "voice_1.webm") ||
+		!isAudioCandidate(".m4a", "audio/mp4", "voice.m4a") ||
+		isAudioCandidate(".pdf", "application/pdf", "doc.pdf") {
+		t.Fatalf("unexpected isAudioCandidate classification")
+	}
+
+	waMsg := &waE2E.Message{
+		AudioMessage: &waE2E.AudioMessage{
+			URL:           proto.String("https://mmg.whatsapp.net/o1/v/t62.7117-24/abc"),
+			DirectPath:    proto.String("/o1/v/t62.7117-24/abc"),
+			MediaKey:      []byte{1, 2, 3, 4},
+			FileEncSHA256: []byte{5, 6, 7, 8},
+			FileSHA256:    []byte{9, 10, 11, 12},
+			FileLength:    proto.Uint64(18),
+			Mimetype:      proto.String("audio/ogg; codecs=opus"),
+			PTT:           proto.Bool(true),
+			Seconds:       proto.Uint32(3),
+		},
+	}
+	metaJSON := extractMediaDownloadMeta(waMsg)
+	if metaJSON == "" {
+		t.Fatalf("expected non-empty media_meta_json")
+	}
+	dlMsg, metaParsed, err := buildDownloadableFromMeta(metaJSON)
+	if err != nil || dlMsg == nil || metaParsed.Kind != "audio" || !metaParsed.PTT {
+		t.Fatalf("failed reconstructing AudioMessage: dl=%v meta=%+v err=%v", dlMsg, metaParsed, err)
+	}
+
+	// 4. MetaStore UpsertHistoricalMessage + UpdateMessageMediaPath + GET /api/media/{id} Range 206
+	ms, err := OpenMetaStore(filepath.Join(storeDir, "bridge_meta.db"))
+	if err != nil {
+		t.Fatalf("OpenMetaStore failed: %v", err)
+	}
+	if err := ms.UpsertHistoricalMessage(StoredChatMessage{
+		AccountID:     "default",
+		MessageID:     "MSG_HIST_AUD_1",
+		ChatJID:       "15550199999@s.whatsapp.net",
+		MsgType:       "audio",
+		Timestamp:     2000,
+		HasMedia:      true,
+		MediaMimetype: "audio/ogg",
+		MediaMetaJSON: metaJSON,
+	}); err != nil {
+		t.Fatalf("UpsertHistoricalMessage failed: %v", err)
+	}
+	if err := ms.UpdateMessageMediaPath("default", "MSG_HIST_AUD_1", filepath.ToSlash(voiceFile), "voice.ogg", "audio/ogg"); err != nil {
+		t.Fatalf("UpdateMessageMediaPath failed: %v", err)
+	}
+	gotPath, gotName, gotMime, gotMeta, err := ms.GetMessageMediaFull("default", "MSG_HIST_AUD_1")
+	if err != nil || gotPath != filepath.ToSlash(voiceFile) || gotName != "voice.ogg" || gotMime != "audio/ogg" || gotMeta == "" {
+		t.Fatalf("unexpected GetMessageMediaFull: path=%q name=%q mime=%q meta=%q err=%v", gotPath, gotName, gotMime, gotMeta, err)
+	}
+
+	mgr := NewBridgeManager(cfg, "", true, storeDir, ms)
+	defer mgr.Close()
+	reqRange := httptest.NewRequest(http.MethodGet, "/api/media/MSG_HIST_AUD_1", nil)
+	reqRange.Header.Set("Range", "bytes=0-3")
+	wRange := httptest.NewRecorder()
+	mgr.buildMux().ServeHTTP(wRange, reqRange)
+	if wRange.Code != http.StatusPartialContent || wRange.Body.String() != "OggS" {
+		t.Fatalf("expected HTTP 206 Range 'OggS', got %d %q", wRange.Code, wRange.Body.String())
+	}
+
+	// 5. pruneExpiredMedia deletes stale files and preserves fresh/protected ones
+	staleFile := filepath.Join(wantDir, "stale_voice.ogg")
+	_ = os.WriteFile(staleFile, []byte("old"), 0644)
+	oldTime := time.Now().Add(-20 * 24 * time.Hour)
+	_ = os.Chtimes(staleFile, oldTime, oldTime)
+	if removed := pruneExpiredMedia(wantDir, 14); removed != 1 {
+		t.Fatalf("expected 1 stale file pruned, got %d", removed)
+	}
+	if _, err := os.Stat(voiceFile); err != nil {
+		t.Fatalf("expected fresh voiceFile preserved, got %v", err)
+	}
+
+	// 6. Optional FFmpeg transcoding check (runs if ffmpeg is installed in PATH)
+	if _, lookErr := exec.LookPath("ffmpeg"); lookErr == nil {
+		// Generate 0.2s silent WAV PCM header+samples in memory
+		wav := buildMinimalSilenceWAV(8000, 1600)
+		ogg, oerr := transcodeToOggOpus(context.Background(), wav, ".wav")
+		if oerr != nil || len(ogg) < 4 || string(ogg[:4]) != "OggS" {
+			t.Fatalf("expected valid OggS from transcodeToOggOpus, got len=%d err=%v", len(ogg), oerr)
+		}
+		mp3, merr := transcodeToMP3(context.Background(), ogg, ".ogg")
+		if merr != nil || len(mp3) < 16 {
+			t.Fatalf("expected valid MP3 from transcodeToMP3, got len=%d err=%v", len(mp3), merr)
+		}
+	}
+}
+
+func buildMinimalSilenceWAV(sampleRate, numSamples int) []byte {
+	dataSize := numSamples * 2
+	buf := bytes.NewBuffer(make([]byte, 0, 44+dataSize))
+	buf.WriteString("RIFF")
+	_ = binary.Write(buf, binary.LittleEndian, uint32(36+dataSize))
+	buf.WriteString("WAVEfmt ")
+	_ = binary.Write(buf, binary.LittleEndian, uint32(16))
+	_ = binary.Write(buf, binary.LittleEndian, uint16(1))
+	_ = binary.Write(buf, binary.LittleEndian, uint16(1))
+	_ = binary.Write(buf, binary.LittleEndian, uint32(sampleRate))
+	_ = binary.Write(buf, binary.LittleEndian, uint32(sampleRate*2))
+	_ = binary.Write(buf, binary.LittleEndian, uint16(2))
+	_ = binary.Write(buf, binary.LittleEndian, uint16(16))
+	buf.WriteString("data")
+	_ = binary.Write(buf, binary.LittleEndian, uint32(dataSize))
+	buf.Write(make([]byte, dataSize))
+	return buf.Bytes()
 }

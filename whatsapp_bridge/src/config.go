@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	bridgeVersion          = "2.3.2"
+	bridgeVersion          = "2.4.0"
 	defaultAccountID       = "default"
 	supervisorIngressIP    = "172.30.32.2"
 	maxDownloadBytes       = 50 * 1024 * 1024 // 50 MB outbound media_url
@@ -369,7 +369,7 @@ func validateLocalMediaPath(rawPath, mediaDownloadPath, storeDir string, haManag
 	if strings.TrimSpace(mediaDownloadPath) != "" {
 		allowedRoots = append(allowedRoots, mediaDownloadPath)
 	}
-	if !haManaged && strings.TrimSpace(storeDir) != "" {
+	if strings.TrimSpace(storeDir) != "" {
 		allowedRoots = append(allowedRoots, filepath.Join(storeDir, "media"))
 	}
 

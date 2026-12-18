@@ -1,5 +1,5 @@
 name: "WhatsApp Bridge Studio"
-version: "2.3.2"
+version: "2.4.0"
 slug: "whatsapp_bridge"
 description: "Puente ultraligero de WhatsApp (Go/whatsmeow) bidireccional con QR o código de 8 dígitos, grupos, encuestas, WebSocket en vivo y envío multimedia desde Home Assistant."
 url: "https://github.com/dariogemi/ha-whatsapp-bridge-app"

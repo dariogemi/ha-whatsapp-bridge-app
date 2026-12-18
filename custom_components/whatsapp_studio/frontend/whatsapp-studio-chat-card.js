@@ -1,6 +1,6 @@
-/* WhatsApp Bridge Studio — Full-Screen WhatsApp Web Dashboard Card (v2.3.2) */
+/* WhatsApp Bridge Studio — Full-Screen WhatsApp Web Dashboard Card (v2.4.0) */
 (() => {
-  const CARD_VERSION = "2.3.2";
+  const CARD_VERSION = "2.4.0";
 
   const AVATAR_PALETTE = [
     "#00a884",
@@ -57,6 +57,44 @@
       return (parts[0][0] + parts[1][0]).toUpperCase();
     }
     return raw.replace(/@.*/, "").slice(0, 2).toUpperCase() || "?";
+  }
+
+  function needsMp3Fallback() {
+    try {
+      const a = document.createElement("audio");
+      return !a || a.canPlayType('audio/ogg; codecs="opus"') === "";
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function dataUrlToObjectUrl(dataUrl) {
+    if (!dataUrl || typeof dataUrl !== "string" || !dataUrl.startsWith("data:")) {
+      return dataUrl || "";
+    }
+    try {
+      const idx = dataUrl.indexOf(",");
+      if (idx < 0) return dataUrl;
+      const head = dataUrl.slice(5, idx);
+      const b64 = dataUrl.slice(idx + 1);
+      const mime = head.split(";")[0] || "application/octet-stream";
+      const bin = atob(b64);
+      const len = bin.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = bin.charCodeAt(i);
+      }
+      return URL.createObjectURL(new Blob([bytes], { type: mime }));
+    } catch (_) {
+      return dataUrl;
+    }
+  }
+
+  function formatRecordTimer(ms) {
+    const total = Math.max(0, Math.floor(ms / 1000));
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return `${m}:${String(s).padStart(2, "0")}`;
   }
 
   function formatShortTime(tsSec) {
@@ -199,8 +237,9 @@
       this._filter = "all"; // all | unread | direct | groups | list:<id>
       this._replyTo = null; // { message_id, sender, body }
       this._pendingFile = null; // { filename, dataUrl, mime }
-      this._mediaCache = new Map(); // message_id -> { data_url, mimetype }
+      this._mediaCache = new Map(); // message_id -> { data_url, mimetype, object_url }
       this._mediaLoading = new Set();
+      this._blobUrls = [];
       this._showEmoji = false;
       this._showNewChat = false;
       this._showPollModal = false;
@@ -306,6 +345,14 @@
       if (this._recordTimer) {
         clearInterval(this._recordTimer);
         this._recordTimer = null;
+      }
+      if (Array.isArray(this._blobUrls)) {
+        for (const u of this._blobUrls) {
+          try {
+            URL.revokeObjectURL(u);
+          } catch (_) {}
+        }
+        this._blobUrls = [];
       }
     }
 
@@ -633,23 +680,31 @@
       }
     }
 
-    async _ensureMediaLoaded(messageId) {
+    async _ensureMediaLoaded(messageId, isAudio = false) {
       if (!messageId || this._mediaCache.has(messageId) || this._mediaLoading.has(messageId)) {
         return;
       }
       this._mediaLoading.add(messageId);
+      this._renderMessages(false);
       try {
         const payload = { type: "whatsapp_studio/media", message_id: messageId };
         if (this._selectedEntryId) payload.entry_id = this._selectedEntryId;
+        if (isAudio && needsMp3Fallback()) payload.format = "mp3";
         const res = await this._callWS(payload);
         if (res?.data_url) {
-          this._mediaCache.set(messageId, res);
-          this._renderMessages(false);
+          const objUrl = dataUrlToObjectUrl(res.data_url);
+          if (objUrl && objUrl.startsWith("blob:")) {
+            this._blobUrls.push(objUrl);
+          }
+          this._mediaCache.set(messageId, { ...res, object_url: objUrl || res.data_url });
+        } else {
+          this._mediaCache.set(messageId, { unavailable: true });
         }
       } catch (_) {
         this._mediaCache.set(messageId, { unavailable: true });
       } finally {
         this._mediaLoading.delete(messageId);
+        this._renderMessages(false);
       }
     }
 
@@ -709,40 +764,48 @@
 
     async _toggleRecording() {
       if (this._recording) {
-        this._stopRecording(true);
+        this._stopRecording("send");
         return;
       }
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-        this._errorMsg = "Microphone recording requires HTTPS and a supported browser.";
+        this._errorMsg = "Microphone requires HTTPS (e.g. Nabu Casa or HTTPS URL) and a supported browser.";
         this._renderHeaderControls();
         return;
       }
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const mimePref = ["audio/ogg;codecs=opus", "audio/webm;codecs=opus", "audio/webm"].find((m) =>
+        const mimePref = ["audio/ogg;codecs=opus", "audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((m) =>
           MediaRecorder.isTypeSupported(m)
         );
         const rec = mimePref ? new MediaRecorder(stream, { mimeType: mimePref }) : new MediaRecorder(stream);
         this._recordChunks = [];
         this._recorder = rec;
         this._recording = true;
+        this._recordMode = "preview";
         this._recordStart = Date.now();
         rec.ondataavailable = (ev) => {
           if (ev.data && ev.data.size > 0) this._recordChunks.push(ev.data);
         };
         rec.onstop = async () => {
           stream.getTracks().forEach((t) => t.stop());
-          if (!this._recordSendOnStop || this._recordChunks.length === 0) return;
-          const blob = new Blob(this._recordChunks, { type: rec.mimeType || "audio/ogg" });
+          const mode = this._recordMode;
+          if (!mode || mode === "cancel" || this._recordChunks.length === 0) return;
+          const actualMime = rec.mimeType || mimePref || "audio/webm";
+          const blob = new Blob(this._recordChunks, { type: actualMime });
           const reader = new FileReader();
           reader.onload = async () => {
-            const ext = (rec.mimeType || "").includes("ogg") ? "ogg" : "webm";
+            const ext = actualMime.includes("ogg") ? "ogg" : (actualMime.includes("mp4") ? "m4a" : "webm");
             this._pendingFile = {
               filename: `voice_${Date.now()}.${ext}`,
               dataUrl: String(reader.result || ""),
-              mime: rec.mimeType || "audio/ogg",
+              mime: actualMime,
+              isVoice: true,
             };
-            await this._sendMessage();
+            if (mode === "send") {
+              await this._sendMessage();
+            } else {
+              this._renderComposerExtras();
+            }
           };
           reader.readAsDataURL(blob);
         };
@@ -755,8 +818,8 @@
       }
     }
 
-    _stopRecording(send) {
-      this._recordSendOnStop = send;
+    _stopRecording(mode) {
+      this._recordMode = mode === true ? "send" : (mode || "cancel");
       this._recording = false;
       if (this._recordTimer) {
         clearInterval(this._recordTimer);
@@ -984,7 +1047,23 @@
           .ht-btn:hover { background: var(--wa-hover); }
 
           .media-img { max-width: 280px; max-height: 280px; border-radius: 6px; cursor: pointer; display: block; margin-bottom: 4px; }
-          .media-audio { width: 250px; height: 36px; margin-bottom: 4px; }
+          .media-audio { width: 230px; max-width: 100%; height: 36px; margin-bottom: 4px; }
+          .audio-wrap { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; margin-bottom: 4px; }
+          .speed-btn {
+            border: 1px solid var(--wa-border); background: var(--wa-panel); color: var(--wa-text);
+            border-radius: 999px; padding: 2px 7px; font-size: 11px; font-weight: 700; cursor: pointer; flex-shrink: 0;
+          }
+          .speed-btn:hover { background: var(--wa-hover); border-color: var(--wa-accent); }
+          .retry-media-btn {
+            border: 1px solid var(--wa-border); background: var(--wa-panel); color: var(--wa-accent);
+            border-radius: 6px; padding: 2px 8px; font-size: 11px; font-weight: 600; cursor: pointer; margin-left: 6px;
+          }
+          .rec-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+          .rec-btn {
+            border: 1px solid var(--wa-border); background: var(--wa-panel); color: var(--wa-text);
+            border-radius: 8px; padding: 3px 9px; font-size: 12px; font-weight: 600; cursor: pointer;
+          }
+          .rec-btn.send { background: var(--wa-accent); color: var(--wa-accent-fg); border-color: var(--wa-accent); }
           .media-doc {
             display: inline-flex; align-items: center; gap: 8px; padding: 8px 10px;
             background: var(--wa-quote); border-radius: 6px; color: var(--wa-text); text-decoration: none; font-size: 13px; margin-bottom: 4px;
@@ -1476,19 +1555,33 @@
 
         let mediaHtml = "";
         if (m.has_media) {
+          const mimeHint = (m.media_mimetype || "").toLowerCase();
+          const isAudio = m.msg_type === "audio" || m.msg_type === "ptt" || mimeHint.startsWith("audio/");
           const cached = this._mediaCache.get(m.message_id);
-          if (!cached && !m.from_me) {
-            this._ensureMediaLoaded(m.message_id);
+          if (!cached) {
+            this._ensureMediaLoaded(m.message_id, isAudio);
           }
           if (cached?.data_url) {
-            const mime = (cached.mimetype || m.media_mimetype || "").toLowerCase();
+            const srcUrl = cached.object_url || cached.data_url;
+            const mime = (cached.mimetype || mimeHint).toLowerCase();
             if (mime.startsWith("image/")) {
-              mediaHtml = `<img class="media-img" src="${cached.data_url}" data-zoom="${cached.data_url}" alt="photo" />`;
-            } else if (mime.startsWith("audio/")) {
-              mediaHtml = `<audio class="media-audio" controls src="${cached.data_url}"></audio>`;
+              mediaHtml = `<img class="media-img" src="${srcUrl}" data-zoom="${srcUrl}" alt="photo" />`;
+            } else if (mime.startsWith("audio/") || isAudio) {
+              mediaHtml = `
+                <div class="audio-wrap">
+                  <audio class="media-audio" controls preload="metadata" src="${srcUrl}"></audio>
+                  <button type="button" class="speed-btn" data-speed-btn title="Playback speed">1x</button>
+                </div>
+              `;
+            } else if (mime.startsWith("video/")) {
+              mediaHtml = `<video class="media-img" controls preload="metadata" src="${srcUrl}"></video>`;
             } else {
-              mediaHtml = `<a class="media-doc" href="${cached.data_url}" download="${escapeHtml(m.media_filename || "file")}">📄 ${escapeHtml(m.media_filename || "Download file")}</a>`;
+              mediaHtml = `<a class="media-doc" href="${srcUrl}" download="${escapeHtml(m.media_filename || "file")}">📄 ${escapeHtml(m.media_filename || "Download file")}</a>`;
             }
+          } else if (this._mediaLoading.has(m.message_id)) {
+            mediaHtml = `<div class="quote-box">⏳ Loading ${isAudio ? "audio" : "media"}...</div>`;
+          } else if (cached?.unavailable) {
+            mediaHtml = `<div class="quote-box">📎 ${escapeHtml(m.media_filename || m.msg_type || "media")} <button type="button" class="retry-media-btn" data-retry-media="${escapeHtml(m.message_id)}" data-is-audio="${isAudio ? "1" : "0"}">↻ Retry</button></div>`;
           } else {
             mediaHtml = `<div class="quote-box">📎 ${escapeHtml(m.media_filename || m.msg_type || "media")}</div>`;
           }
@@ -1547,6 +1640,25 @@
           this._renderModal();
         })
       );
+      box.querySelectorAll("[data-speed-btn]").forEach((btn) =>
+        btn.addEventListener("click", () => {
+          const aud = btn.previousElementSibling;
+          if (!aud) return;
+          const next = aud.playbackRate === 1 ? 1.5 : (aud.playbackRate === 1.5 ? 2 : 1);
+          aud.playbackRate = next;
+          btn.textContent = `${next}x`;
+        })
+      );
+      box.querySelectorAll("[data-retry-media]").forEach((btn) =>
+        btn.addEventListener("click", () => {
+          const mid = btn.getAttribute("data-retry-media");
+          const isAudio = btn.getAttribute("data-is-audio") === "1";
+          if (mid) {
+            this._mediaCache.delete(mid);
+            this._ensureMediaLoaded(mid, isAudio);
+          }
+        })
+      );
 
       if (scrollBottom) {
         box.scrollTop = box.scrollHeight;
@@ -1570,11 +1682,15 @@
 
       const parts = [];
       if (this._recording) {
-        const secs = Math.max(0, Math.floor((Date.now() - this._recordStart) / 1000));
+        const elapsed = formatRecordTimer(Date.now() - this._recordStart);
         parts.push(`
           <div class="reply-banner">
-            <span>🔴 Recording voice note... ${secs}s (click ⏹ to send)</span>
-            <button class="icon-btn" id="btnCancelRec" title="Cancel">✕</button>
+            <span>🔴 Recording voice note... <b>${elapsed}</b></span>
+            <span class="rec-actions">
+              <button class="rec-btn" id="btnPreviewRec" type="button" title="Stop and listen before sending">⏹ Preview</button>
+              <button class="rec-btn send" id="btnSendRec" type="button" title="Stop and send now">➤ Send</button>
+              <button class="icon-btn" id="btnCancelRec" type="button" title="Discard">✕</button>
+            </span>
           </div>
         `);
       }
@@ -1587,15 +1703,24 @@
         `);
       }
       if (this._pendingFile) {
+        const isAud = this._pendingFile.isVoice || String(this._pendingFile.mime || "").startsWith("audio/");
+        const previewPlayer = isAud && this._pendingFile.dataUrl
+          ? `<audio class="media-audio" controls src="${this._pendingFile.dataUrl}" style="height:28px;max-width:210px;margin:0 0 0 8px;"></audio>`
+          : "";
         parts.push(`
           <div class="reply-banner">
-            <span>📎 Attachment ready: <b>${escapeHtml(this._pendingFile.filename)}</b></span>
+            <span style="display:inline-flex;align-items:center;flex-wrap:wrap;gap:6px;">
+              <span>${isAud ? "🎤" : "📎"} Ready: <b>${escapeHtml(this._pendingFile.filename)}</b></span>
+              ${previewPlayer}
+            </span>
             <button class="icon-btn" id="btnClearFile">✕</button>
           </div>
         `);
       }
       el.innerHTML = parts.join("");
-      el.querySelector("#btnCancelRec")?.addEventListener("click", () => this._stopRecording(false));
+      el.querySelector("#btnPreviewRec")?.addEventListener("click", () => this._stopRecording("preview"));
+      el.querySelector("#btnSendRec")?.addEventListener("click", () => this._stopRecording("send"));
+      el.querySelector("#btnCancelRec")?.addEventListener("click", () => this._stopRecording("cancel"));
       el.querySelector("#btnClearReply")?.addEventListener("click", () => {
         this._replyTo = null;
         this._renderComposerExtras();

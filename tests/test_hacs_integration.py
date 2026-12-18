@@ -94,7 +94,7 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertTrue(data["config_flow"])
         self.assertEqual(data["requirements"], [])
         self.assertEqual(data["iot_class"], "local_push")
-        self.assertEqual(data["version"], "2.3.2")
+        self.assertEqual(data["version"], "2.4.0")
         self.assertIn("messaging_notifications.chat_apps", data.get("categories", []))
         self.assertEqual(data.get("dependencies"), ["frontend", "http", "websocket_api"])
 
@@ -515,6 +515,35 @@ class TestClientAPIAndAssistBridge(unittest.TestCase):
         self.assertIs(resolved, fake_coord)
         with self.assertRaises(Exception):
             self.services._resolve_coordinator(fake_hass, "_frontend_registered")
+
+    def test_get_media_data_url_with_mp3_format(self) -> None:
+        class _MediaResp:
+            status = 200
+            headers = {"Content-Type": "audio/mpeg"}
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def read(self):
+                return b"ID3fakemp3"
+
+        class _MediaSession:
+            def __init__(self):
+                self.calls = []
+
+            def get(self, url, headers=None, params=None, timeout=None):
+                self.calls.append((url, params))
+                return _MediaResp()
+
+        sess = _MediaSession()
+        client = self.api.WhatsAppStudioClient(sess, "http://127.0.0.1:8765")
+        res = asyncio.run(client.async_get_media_data_url("MSG_A", fmt="mp3"))
+        self.assertEqual(sess.calls[-1][1], {"format": "mp3"})
+        self.assertEqual(res["mimetype"], "audio/mpeg")
+        self.assertTrue(res["data_url"].startswith("data:audio/mpeg;base64,"))
 
 
 if __name__ == "__main__":

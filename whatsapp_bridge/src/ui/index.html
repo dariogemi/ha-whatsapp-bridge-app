@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WhatsApp Bridge Studio · Panel de Control v2.3.2</title>
+  <title>WhatsApp Bridge Studio · Panel de Control v2.4.0</title>
   <style>
     :root {
       --bg: #070a13;
@@ -580,7 +580,20 @@
     .wa-text { white-space: pre-wrap; }
     .wa-media-img { max-width: 290px; max-height: 300px; border-radius: 8px; display: block; margin-bottom: 5px; cursor: pointer; }
     .wa-media-video { max-width: 300px; max-height: 280px; border-radius: 8px; display: block; margin-bottom: 5px; }
-    .wa-media-audio { width: 250px; max-width: 100%; height: 36px; margin-bottom: 4px; }
+    .wa-media-audio { width: 240px; max-width: 100%; height: 36px; margin-bottom: 4px; }
+    .wa-audio-wrap { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 4px; max-width: 100%; }
+    .wa-speed-btn {
+      background: rgba(255, 255, 255, 0.14);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #e9edef;
+      border-radius: 999px;
+      padding: 2px 7px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .wa-speed-btn:hover { background: rgba(0, 168, 132, 0.25); border-color: #00a884; }
     .wa-media-doc {
       display: inline-flex;
       align-items: center;
@@ -693,7 +706,7 @@
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-12.5 7.5L3 20.5l1.6-5.2A8.5 8.5 0 1 1 21 11.5z"/></svg>
         </div>
         <div>
-          <h1>WhatsApp Bridge Studio <span style="font-size:0.78rem;color:var(--muted);font-weight:400;" id="verBadge">v2.3.2</span></h1>
+          <h1>WhatsApp Bridge Studio <span style="font-size:0.78rem;color:var(--muted);font-weight:400;" id="verBadge">v2.4.0</span></h1>
           <p id="subInfo">Cargando estado del servicio...</p>
         </div>
       </div>
@@ -805,7 +818,11 @@
 
           <div class="wa-attach-bar" id="waAttachBar">
             <span id="waAttachLabel">Adjunto listo</span>
-            <button class="wa-icon-btn" id="btnClearAttach" type="button">Quitar</button>
+            <span id="waAttachActions" style="display:inline-flex; align-items:center; gap:6px;">
+              <button class="wa-icon-btn" id="btnPreviewRec" type="button" style="display:none;" title="Detener y escuchar">⏹ Escuchar</button>
+              <button class="wa-icon-btn" id="btnSendRec" type="button" style="display:none; background:#00a884; color:#0b141a; border-color:#00a884;" title="Detener y enviar">➤ Enviar</button>
+              <button class="wa-icon-btn" id="btnClearAttach" type="button">Quitar</button>
+            </span>
           </div>
 
           <div class="wa-composer">
@@ -1166,8 +1183,25 @@
     let PENDING_ATTACHMENT = null;
     let MEDIA_RECORDER = null;
     let RECORDING_CHUNKS = [];
-    let AUTO_SWITCHED_TO_CHATS = false;
-    let LAST_STATUS_CONNECTED = false;
+    let RECORD_START_AT = 0;
+    let RECORD_TIMER = null;
+    let RECORD_STOP_MODE = 'preview';
+
+    function needsMp3Fallback() {
+      try {
+        const a = document.createElement('audio');
+        return !a || a.canPlayType('audio/ogg; codecs="opus"') === '';
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function formatRecTimer(ms) {
+      const total = Math.max(0, Math.floor(ms / 1000));
+      const m = Math.floor(total / 60);
+      const s = total % 60;
+      return `${m}:${String(s).padStart(2, '0')}`;
+    }
 
     function escapeHtml(str) {
       return String(str || '').replace(/[&<>"']/g, c => ({
@@ -1175,10 +1209,11 @@
       }[c]));
     }
 
-    function chatMediaURL(msgId) {
+    function chatMediaURL(msgId, isAudio = false) {
       const tok = getSessionKey();
       const qTok = tok ? `&token=${encodeURIComponent(tok)}` : '';
-      return `./api/media/${encodeURIComponent(msgId)}?account_id=${encodeURIComponent(CURRENT_ACCOUNT_ID)}${qTok}`;
+      const qFmt = isAudio && needsMp3Fallback() ? '&format=mp3' : '';
+      return `./api/media/${encodeURIComponent(msgId)}?account_id=${encodeURIComponent(CURRENT_ACCOUNT_ID)}${qTok}${qFmt}`;
     }
 
     function formatChatTime(ts) {
@@ -1963,8 +1998,9 @@
         }
 
         if (m.has_media && m.message_id) {
-          const mUrl = chatMediaURL(m.message_id);
           const mime = (m.media_mimetype || '').toLowerCase();
+          const isAudio = mime.startsWith('audio/') || m.msg_type === 'audio' || m.msg_type === 'ptt';
+          const mUrl = chatMediaURL(m.message_id, isAudio);
           if (mime.startsWith('image/')) {
             const img = document.createElement('img');
             img.className = 'wa-media-img';
@@ -1972,16 +2008,30 @@
             img.alt = m.media_filename || 'Imagen';
             img.onclick = () => window.open(mUrl, '_blank');
             bubble.appendChild(img);
-          } else if (mime.startsWith('audio/') || m.msg_type === 'audio' || m.msg_type === 'ptt') {
+          } else if (isAudio) {
+            const wrap = document.createElement('div');
+            wrap.className = 'wa-audio-wrap';
             const aud = document.createElement('audio');
             aud.className = 'wa-media-audio';
             aud.controls = true;
+            aud.preload = 'metadata';
             aud.src = mUrl;
-            bubble.appendChild(aud);
+            const spd = document.createElement('button');
+            spd.type = 'button';
+            spd.className = 'wa-speed-btn';
+            spd.textContent = '1x';
+            spd.onclick = () => {
+              const next = aud.playbackRate === 1 ? 1.5 : (aud.playbackRate === 1.5 ? 2 : 1);
+              aud.playbackRate = next;
+              spd.textContent = `${next}x`;
+            };
+            wrap.append(aud, spd);
+            bubble.appendChild(wrap);
           } else if (mime.startsWith('video/')) {
             const vid = document.createElement('video');
             vid.className = 'wa-media-video';
             vid.controls = true;
+            vid.preload = 'metadata';
             vid.src = mUrl;
             bubble.appendChild(vid);
           } else {
@@ -2114,12 +2164,37 @@
       PENDING_ATTACHMENT = att;
       const bar = document.getElementById('waAttachBar');
       const lbl = document.getElementById('waAttachLabel');
+      const prevBtn = document.getElementById('btnPreviewRec');
+      const sendBtn = document.getElementById('btnSendRec');
+      const clrBtn = document.getElementById('btnClearAttach');
+      if (prevBtn) prevBtn.style.display = 'none';
+      if (sendBtn) sendBtn.style.display = 'none';
+      if (clrBtn) clrBtn.textContent = 'Quitar';
       if (att) {
-        lbl.textContent = `📎 ${att.filename}`;
+        const isAudio = att.isVoice || String(att.base64 || '').startsWith('data:audio/');
+        if (isAudio && att.base64) {
+          lbl.innerHTML = `<span style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">🎤 <b>${escapeHtml(att.filename)}</b> <audio controls src="${att.base64}" style="height:28px;max-width:210px;"></audio></span>`;
+        } else {
+          lbl.textContent = `📎 ${att.filename}`;
+        }
         bar.classList.add('open');
       } else {
+        lbl.textContent = 'Adjunto listo';
         bar.classList.remove('open');
         document.getElementById('chatFileInput').value = '';
+      }
+    }
+
+    function stopAudioRecording(mode = 'preview') {
+      RECORD_STOP_MODE = mode;
+      if (RECORD_TIMER) {
+        clearInterval(RECORD_TIMER);
+        RECORD_TIMER = null;
+      }
+      const btn = document.getElementById('btnChatMic');
+      if (btn) btn.classList.remove('recording');
+      if (MEDIA_RECORDER && MEDIA_RECORDER.state === 'recording') {
+        MEDIA_RECORDER.stop();
       }
     }
 
@@ -2528,32 +2603,64 @@
         showBox('chatErrBox', 'err', `Error leyendo archivo: ${err.message}`);
       }
     });
-    document.getElementById('btnClearAttach').addEventListener('click', () => setPendingAttachment(null));
+    document.getElementById('btnPreviewRec').addEventListener('click', () => stopAudioRecording('preview'));
+    document.getElementById('btnSendRec').addEventListener('click', () => stopAudioRecording('send'));
+    document.getElementById('btnClearAttach').addEventListener('click', () => {
+      if (MEDIA_RECORDER && MEDIA_RECORDER.state === 'recording') {
+        stopAudioRecording('cancel');
+      } else {
+        setPendingAttachment(null);
+      }
+    });
     document.getElementById('btnChatMic').addEventListener('click', async () => {
       const btn = document.getElementById('btnChatMic');
       if (MEDIA_RECORDER && MEDIA_RECORDER.state === 'recording') {
-        MEDIA_RECORDER.stop();
-        btn.classList.remove('recording');
+        stopAudioRecording('send');
         return;
       }
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        showBox('chatErrBox', 'err', 'El navegador bloqueó el micrófono en este contexto.');
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+        showBox('chatErrBox', 'err', 'El micrófono requiere HTTPS (Nabu Casa o URL HTTPS) y un navegador compatible.');
         return;
       }
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         RECORDING_CHUNKS = [];
-        const mime = MediaRecorder.isTypeSupported('audio/ogg;codecs=opus') ? 'audio/ogg;codecs=opus' : 'audio/webm';
-        MEDIA_RECORDER = new MediaRecorder(stream, { mimeType: mime });
+        const mime = ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find(m =>
+          MediaRecorder.isTypeSupported(m)
+        ) || '';
+        MEDIA_RECORDER = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+        const recMime = MEDIA_RECORDER.mimeType || mime || 'audio/webm';
         MEDIA_RECORDER.ondataavailable = (e) => { if (e.data.size > 0) RECORDING_CHUNKS.push(e.data); };
         MEDIA_RECORDER.onstop = async () => {
           stream.getTracks().forEach(t => t.stop());
-          const blob = new Blob(RECORDING_CHUNKS, { type: mime });
-          const ext = mime.includes('ogg') ? 'ogg' : 'webm';
+          if (RECORD_STOP_MODE === 'cancel' || RECORDING_CHUNKS.length === 0) {
+            setPendingAttachment(null);
+            return;
+          }
+          const blob = new Blob(RECORDING_CHUNKS, { type: recMime });
+          const ext = recMime.includes('ogg') ? 'ogg' : (recMime.includes('mp4') ? 'm4a' : 'webm');
           const base64 = await fileToBase64(blob);
-          setPendingAttachment({ filename: `voice_note.${ext}`, base64 });
-          await sendChatMessage();
+          setPendingAttachment({ filename: `voice_${Date.now()}.${ext}`, base64, isVoice: true });
+          if (RECORD_STOP_MODE === 'send') {
+            await sendChatMessage();
+          }
         };
+        RECORD_START_AT = Date.now();
+        RECORD_STOP_MODE = 'preview';
+        const bar = document.getElementById('waAttachBar');
+        const lbl = document.getElementById('waAttachLabel');
+        const prevBtn = document.getElementById('btnPreviewRec');
+        const sendBtn = document.getElementById('btnSendRec');
+        const clrBtn = document.getElementById('btnClearAttach');
+        const paintRec = () => {
+          if (lbl) lbl.textContent = `🔴 Grabando nota de voz... ${formatRecTimer(Date.now() - RECORD_START_AT)}`;
+        };
+        paintRec();
+        if (prevBtn) prevBtn.style.display = 'inline-flex';
+        if (sendBtn) sendBtn.style.display = 'inline-flex';
+        if (clrBtn) clrBtn.textContent = '✕ Descartar';
+        if (bar) bar.classList.add('open');
+        RECORD_TIMER = setInterval(paintRec, 500);
         MEDIA_RECORDER.start();
         btn.classList.add('recording');
       } catch (err) {

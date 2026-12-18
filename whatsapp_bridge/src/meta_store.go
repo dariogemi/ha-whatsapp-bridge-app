@@ -75,6 +75,7 @@ type StoredChatMessage struct {
 	MediaPath     string            `json:"-"`
 	MediaFilename string            `json:"media_filename,omitempty"`
 	MediaMimetype string            `json:"media_mimetype,omitempty"`
+	MediaMetaJSON string            `json:"-"`
 	ReplyToID     string            `json:"reply_to_id,omitempty"`
 	Reactions     map[string]string `json:"reactions,omitempty"`
 	ChatName      string            `json:"-"`
@@ -173,6 +174,7 @@ func OpenMetaStore(dbPath string) (*MetaStore, error) {
 		media_path TEXT NOT NULL DEFAULT '',
 		media_filename TEXT NOT NULL DEFAULT '',
 		media_mimetype TEXT NOT NULL DEFAULT '',
+		media_meta_json TEXT NOT NULL DEFAULT '',
 		reply_to_id TEXT NOT NULL DEFAULT '',
 		reactions_json TEXT NOT NULL DEFAULT '{}',
 		UNIQUE(account_id, message_id)
@@ -190,6 +192,7 @@ func OpenMetaStore(dbPath string) (*MetaStore, error) {
 		`ALTER TABLE chats ADD COLUMN pinned_at INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE chats ADD COLUMN mute_end_time INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE chats ADD COLUMN marked_unread INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE messages ADD COLUMN media_meta_json TEXT NOT NULL DEFAULT ''`,
 		`UPDATE chats SET last_ts = last_ts / 1000 WHERE last_ts > 1000000000000`,
 		`UPDATE chats SET pinned_at = pinned_at / 1000 WHERE pinned_at > 1000000000000`,
 		`DELETE FROM chats WHERE last_ts = 0 AND last_message = '' AND pinned = 0 AND archived = 0 AND unread_count = 0 AND marked_unread = 0 AND is_group = 0 AND is_channel = 0 AND NOT EXISTS (SELECT 1 FROM chat_list_members clm WHERE clm.account_id = chats.account_id AND clm.chat_jid = chats.chat_jid)`,
@@ -380,16 +383,17 @@ func (s *MetaStore) UpsertChatMessage(msg StoredChatMessage) error {
 		`INSERT INTO messages (
 			account_id, message_id, chat_jid, sender, sender_name, body, msg_type,
 			from_me, timestamp, has_media, media_path, media_filename, media_mimetype,
-			reply_to_id, reactions_json
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			media_meta_json, reply_to_id, reactions_json
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(account_id, message_id) DO UPDATE SET
 			body = CASE WHEN excluded.body != '' THEN excluded.body ELSE messages.body END,
 			media_path = CASE WHEN excluded.media_path != '' THEN excluded.media_path ELSE messages.media_path END,
 			media_filename = CASE WHEN excluded.media_filename != '' THEN excluded.media_filename ELSE messages.media_filename END,
-			media_mimetype = CASE WHEN excluded.media_mimetype != '' THEN excluded.media_mimetype ELSE messages.media_mimetype END`,
+			media_mimetype = CASE WHEN excluded.media_mimetype != '' THEN excluded.media_mimetype ELSE messages.media_mimetype END,
+			media_meta_json = CASE WHEN excluded.media_meta_json != '' THEN excluded.media_meta_json ELSE messages.media_meta_json END`,
 		accID, msg.MessageID, msg.ChatJID, msg.Sender, msg.SenderName, msg.Body, msgType,
 		boolToInt(msg.FromMe), ts, boolToInt(msg.HasMedia), msg.MediaPath, msg.MediaFilename,
-		msg.MediaMimetype, msg.ReplyToID, reactRaw,
+		msg.MediaMimetype, msg.MediaMetaJSON, msg.ReplyToID, reactRaw,
 	)
 	if err != nil {
 		return err
@@ -603,12 +607,13 @@ func (s *MetaStore) UpsertHistoricalMessage(msg StoredChatMessage) error {
 		`INSERT INTO messages (
 			account_id, message_id, chat_jid, sender, sender_name, body, msg_type,
 			from_me, timestamp, has_media, media_path, media_filename, media_mimetype,
-			reply_to_id, reactions_json
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(account_id, message_id) DO NOTHING`,
+			media_meta_json, reply_to_id, reactions_json
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(account_id, message_id) DO UPDATE SET
+			media_meta_json = CASE WHEN messages.media_meta_json = '' AND excluded.media_meta_json != '' THEN excluded.media_meta_json ELSE messages.media_meta_json END`,
 		accID, msg.MessageID, msg.ChatJID, msg.Sender, msg.SenderName, msg.Body, msgType,
 		boolToInt(msg.FromMe), ts, boolToInt(msg.HasMedia), msg.MediaPath, msg.MediaFilename,
-		msg.MediaMimetype, msg.ReplyToID, reactRaw,
+		msg.MediaMimetype, msg.MediaMetaJSON, msg.ReplyToID, reactRaw,
 	)
 	if err != nil {
 		return err
@@ -1017,19 +1022,37 @@ func (s *MetaStore) ListChatMessages(accountID, chatJID string, limit int, befor
 	return rev, nil
 }
 
-func (s *MetaStore) GetMessageMedia(accountID, messageID string) (string, string, string, error) {
+func (s *MetaStore) UpdateMessageMediaPath(accountID, messageID, mediaPath, filename, mimeType string) error {
+	if s == nil || s.db == nil || strings.TrimSpace(messageID) == "" || strings.TrimSpace(mediaPath) == "" {
+		return nil
+	}
+	accID := normalizeAccountID(accountID)
+	_, err := s.db.Exec(
+		`UPDATE messages
+		 SET media_path = ?,
+		     media_filename = CASE WHEN ? != '' THEN ? ELSE media_filename END,
+		     media_mimetype = CASE WHEN ? != '' THEN ? ELSE media_mimetype END
+		 WHERE account_id = ? AND message_id = ?`,
+		mediaPath, filename, filename, mimeType, mimeType, accID, messageID,
+	)
+	return err
+}
+
+func (s *MetaStore) GetMessageMediaFull(accountID, messageID string) (string, string, string, string, error) {
 	if s == nil || s.db == nil || strings.TrimSpace(messageID) == "" {
-		return "", "", "", sql.ErrNoRows
+		return "", "", "", "", sql.ErrNoRows
 	}
-	accID := strings.TrimSpace(accountID)
-	if accID == "" {
-		accID = defaultAccountID
-	}
-	var p, fname, mtype string
+	accID := normalizeAccountID(accountID)
+	var p, fname, mtype, metaJSON string
 	err := s.db.QueryRow(
-		`SELECT media_path, media_filename, media_mimetype
+		`SELECT media_path, media_filename, media_mimetype, COALESCE(media_meta_json, '')
 		 FROM messages WHERE account_id = ? AND message_id = ?`,
 		accID, messageID,
-	).Scan(&p, &fname, &mtype)
+	).Scan(&p, &fname, &mtype, &metaJSON)
+	return p, fname, mtype, metaJSON, err
+}
+
+func (s *MetaStore) GetMessageMedia(accountID, messageID string) (string, string, string, error) {
+	p, fname, mtype, _, err := s.GetMessageMediaFull(accountID, messageID)
 	return p, fname, mtype, err
 }
