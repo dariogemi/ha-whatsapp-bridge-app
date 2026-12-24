@@ -396,6 +396,20 @@ class WhatsAppAssistBridge:
         if is_bot_tts_filename(data.get("media_filename")):
             return
 
+        chat_jid = str(data.get("chat_jid") or data.get("from") or "").strip()
+        chat_name = str(data.get("chat_name") or "").strip()
+        cmd_chat = str(self._opt("ai_command_chat", "") or "").strip()
+        if cmd_chat:
+            if chat_jid.lower() != cmd_chat.lower() and chat_name.lower() != cmd_chat.lower():
+                return
+        raw_excluded = self._opt("ai_excluded_chats", []) or []
+        if isinstance(raw_excluded, str):
+            excluded_list = [x.strip().lower() for x in raw_excluded.split(",") if x.strip()]
+        else:
+            excluded_list = [str(x).strip().lower() for x in raw_excluded if str(x).strip()]
+        if chat_jid and chat_jid.lower() in excluded_list:
+            return
+
         allowed = parse_allowed_numbers(self._opt("assist_allowed_numbers", ""))
         sender = str(data.get("sender") or "")
         if not is_sender_authorized(sender, allowed):

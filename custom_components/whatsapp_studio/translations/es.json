@@ -38,6 +38,7 @@
           "add_target": "Agregar destino notify (contacto o grupo)",
           "remove_target": "Eliminar destino notify",
           "assist_settings": "Puente 1-Clic con Home Assistant Assist (Texto y Voz)",
+          "ai_scope_settings": "Control de Alcance e Inbox IA",
           "admin_settings": "Alertas Proactivas y Comandos de Admin",
           "settings": "Ajustes generales"
         }
@@ -46,6 +47,7 @@
         "title": "Agregar Destino Notify",
         "description": "Crea una entidad notify nativa de Home Assistant para este chat o grupo.",
         "data": {
+          "existing_chat": "Elegir chat o grupo sincronizado (opcional)",
           "name": "Nombre del destino (ej. Familia)",
           "target_type": "Tipo de destino",
           "destination": "Número de teléfono, nombre de grupo o ID de grupo"
@@ -74,6 +76,17 @@
           "assist_stt_entity": "Entidad STT para notas de voz (ej. stt.whisper)",
           "assist_tts_entity": "Entidad TTS para responder con audio (ej. tts.piper)",
           "assist_reply_voice": "Cuándo responder con nota de voz"
+        }
+      },
+      "ai_scope_settings": {
+        "title": "Control de Alcance e Inbox IA",
+        "description": "Definí qué chats, archivados, silenciados y listas de WhatsApp quedan visibles para el Inbox IA y Assist.",
+        "data": {
+          "ai_command_chat": "Chat/grupo de comandos (opcional, vacío = cualquiera autorizado)",
+          "ai_exclude_archived": "Excluir chats archivados por defecto",
+          "ai_exclude_muted": "Excluir chats silenciados por defecto",
+          "ai_excluded_chats": "Chats/grupos excluidos de IA (lista negra)",
+          "ai_allowed_lists": "Limitar Inbox IA a listas de WhatsApp (opcional)"
         }
       },
       "admin_settings": {

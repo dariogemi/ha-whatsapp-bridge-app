@@ -38,6 +38,7 @@
           "add_target": "Add notify destination (contact or group)",
           "remove_target": "Remove notify destination",
           "assist_settings": "Home Assistant Assist 1-Click Bridge (Text & Voice)",
+          "ai_scope_settings": "AI Inbox & Group Scope Control",
           "admin_settings": "Admin Alerts & Diagnostic Commands",
           "settings": "General settings"
         }
@@ -46,6 +47,7 @@
         "title": "Add Notify Target",
         "description": "Creates a native Home Assistant notify entity for this chat or group.",
         "data": {
+          "existing_chat": "Pick from synced chats/groups (optional)",
           "name": "Target Name (e.g. Family)",
           "target_type": "Destination Type",
           "destination": "Phone number, group name, or group ID"
@@ -74,6 +76,17 @@
           "assist_stt_entity": "STT Entity for Voice Notes (optional, e.g. stt.whisper)",
           "assist_tts_entity": "TTS Entity for Voice Replies (optional, e.g. tts.piper)",
           "assist_reply_voice": "When to reply with a voice note"
+        }
+      },
+      "ai_scope_settings": {
+        "title": "AI Inbox & Group Scope Control",
+        "description": "Control which WhatsApp chats, archived/muted threads, and lists are visible to AI Inbox & Assist.",
+        "data": {
+          "ai_command_chat": "Command Chat / Group (optional, blank = any allowed chat)",
+          "ai_exclude_archived": "Exclude archived chats by default",
+          "ai_exclude_muted": "Exclude muted chats by default",
+          "ai_excluded_chats": "Blacklisted chats/groups excluded from AI",
+          "ai_allowed_lists": "Restrict AI Inbox to WhatsApp lists (optional)"
         }
       },
       "admin_settings": {

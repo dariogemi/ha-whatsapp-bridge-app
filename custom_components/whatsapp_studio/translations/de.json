@@ -38,6 +38,7 @@
           "add_target": "Notify-Ziel hinzufügen (Kontakt oder Gruppe)",
           "remove_target": "Notify-Ziel entfernen",
           "assist_settings": "Home Assistant Assist 1-Klick-Bridge (Text & Sprache)",
+          "ai_scope_settings": "KI-Posteingang & Gruppen-Filter",
           "admin_settings": "Admin-Warnungen & Diagnosebefehle",
           "settings": "Allgemeine Einstellungen"
         }
@@ -46,6 +47,7 @@
         "title": "Notify-Ziel hinzufügen",
         "description": "Erstellt eine native Home Assistant Notify-Entität für diesen Chat oder diese Gruppe.",
         "data": {
+          "existing_chat": "Synchronisierten Chat/Gruppe wählen (optional)",
           "name": "Zielname (z. B. Familie)",
           "target_type": "Zieltyp",
           "destination": "Telefonnummer, Gruppenname oder Gruppen-ID"
@@ -74,6 +76,17 @@
           "assist_stt_entity": "STT-Entität für Sprachnachrichten (z. B. stt.whisper)",
           "assist_tts_entity": "TTS-Entität für Sprachantworten (z. B. tts.piper)",
           "assist_reply_voice": "Wann als Sprachnachricht antworten"
+        }
+      },
+      "ai_scope_settings": {
+        "title": "KI-Posteingang & Gruppen-Filter",
+        "description": "Lege fest, welche Chats, archivierte/stummgeschaltete Unterhaltungen und Listen für KI-Posteingang & Assist sichtbar sind.",
+        "data": {
+          "ai_command_chat": "Befehls-Chat / Gruppe (optional, leer = jeder erlaubte Chat)",
+          "ai_exclude_archived": "Archivierte Chats standardmäßig ausschließen",
+          "ai_exclude_muted": "Stummgeschaltete Chats standardmäßig ausschließen",
+          "ai_excluded_chats": "Von KI ausgeschlossene Chats/Gruppen",
+          "ai_allowed_lists": "KI-Posteingang auf WhatsApp-Listen beschränken (optional)"
         }
       },
       "admin_settings": {

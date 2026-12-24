@@ -107,6 +107,8 @@ func buildOpenAPISpec() map[string]interface{} {
 			"/api/chats/{jid}/read":     map[string]interface{}{"post": op("Reset unread counter for a chat JID", "Chats", false)},
 			"/api/chats/{jid}/archive":  map[string]interface{}{"post": op("Archive or unarchive a chat JID", "Chats", true)},
 			"/api/chats/{jid}/pin":      map[string]interface{}{"post": op("Pin or unpin a chat JID", "Chats", true)},
+			"/api/chats/{jid}/ai-exclude": map[string]interface{}{"post": op("Exclude or include a chat JID from AI Inbox & Assist scope", "Chats", true)},
+			"/api/messages/recent":      map[string]interface{}{"get": op("Query recent messages across chats with AI Inbox scope filters", "Chats", false)},
 			"/api/chats/{jid}/avatar":   map[string]interface{}{"get": op("Fetch cached WhatsApp profile picture or group avatar", "Chats", false)},
 			"/api/media/{message_id}":   map[string]interface{}{"get": op("Stream stored inbound media attachment by message ID", "Chats", false)},
 			"/api/poll":          map[string]interface{}{"post": op("Send interactive WhatsApp poll with optional HA action_ids", "Messaging", true)},

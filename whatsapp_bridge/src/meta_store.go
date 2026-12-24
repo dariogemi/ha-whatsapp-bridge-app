@@ -45,6 +45,7 @@ type StoredChat struct {
 	PinnedAt        int64    `json:"pinned_at,omitempty"`
 	MuteEndTime     int64    `json:"mute_end_time,omitempty"`
 	MarkedUnread    bool     `json:"marked_unread,omitempty"`
+	AIExcluded      bool     `json:"ai_excluded,omitempty"`
 	ListIDs         []string `json:"list_ids,omitempty"`
 }
 
@@ -136,6 +137,7 @@ func OpenMetaStore(dbPath string) (*MetaStore, error) {
 		pinned_at INTEGER NOT NULL DEFAULT 0,
 		mute_end_time INTEGER NOT NULL DEFAULT 0,
 		marked_unread INTEGER NOT NULL DEFAULT 0,
+		ai_excluded INTEGER NOT NULL DEFAULT 0,
 		PRIMARY KEY (account_id, chat_jid)
 	);
 	CREATE INDEX IF NOT EXISTS idx_chats_account_ts ON chats(account_id, last_ts DESC);
@@ -198,6 +200,7 @@ func OpenMetaStore(dbPath string) (*MetaStore, error) {
 		`ALTER TABLE chats ADD COLUMN pinned_at INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE chats ADD COLUMN mute_end_time INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE chats ADD COLUMN marked_unread INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE chats ADD COLUMN ai_excluded INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE messages ADD COLUMN media_meta_json TEXT NOT NULL DEFAULT ''`,
 		`UPDATE chats SET last_ts = last_ts / 1000 WHERE last_ts > 1000000000000`,
 		`UPDATE chats SET pinned_at = pinned_at / 1000 WHERE pinned_at > 1000000000000`,
@@ -767,6 +770,23 @@ func (s *MetaStore) SetChatReadState(accountID, chatJID string, read bool) error
 	return err
 }
 
+func (s *MetaStore) SetChatAIExcluded(accountID, chatJID string, excluded bool) error {
+	if s == nil || s.db == nil || strings.TrimSpace(chatJID) == "" {
+		return nil
+	}
+	accID := normalizeAccountID(accountID)
+	jid := strings.TrimSpace(chatJID)
+	isGrp := boolToInt(strings.HasSuffix(jid, "@g.us"))
+	isCh := boolToInt(strings.HasSuffix(jid, "@newsletter"))
+	_, err := s.db.Exec(
+		`INSERT INTO chats (account_id, chat_jid, is_group, is_channel, ai_excluded)
+		 VALUES (?, ?, ?, ?, ?)
+		 ON CONFLICT(account_id, chat_jid) DO UPDATE SET ai_excluded = excluded.ai_excluded`,
+		accID, jid, isGrp, isCh, boolToInt(excluded),
+	)
+	return err
+}
+
 func (s *MetaStore) DeleteChat(accountID, chatJID string) error {
 	if s == nil || s.db == nil || strings.TrimSpace(chatJID) == "" {
 		return nil
@@ -981,20 +1001,20 @@ func (s *MetaStore) MergeChatJID(accountID, oldJID, newJID string) error {
 	}
 
 	var name, lastMsg, lastType string
-	var isGrp, isCh, fromMe, unread, arch, pin, mUnread int
+	var isGrp, isCh, fromMe, unread, arch, pin, mUnread, aiExcl int
 	var lastTS, pinAt, muteEnd int64
 	scanErr := tx.QueryRow(
 		`SELECT name, is_group, is_channel, last_message, last_message_type, last_from_me, last_ts,
-		        unread_count, archived, pinned, pinned_at, mute_end_time, marked_unread
+		        unread_count, archived, pinned, pinned_at, mute_end_time, marked_unread, COALESCE(ai_excluded, 0)
 		 FROM chats WHERE account_id = ? AND chat_jid = ?`,
 		accID, oldClean,
-	).Scan(&name, &isGrp, &isCh, &lastMsg, &lastType, &fromMe, &lastTS, &unread, &arch, &pin, &pinAt, &muteEnd, &mUnread)
+	).Scan(&name, &isGrp, &isCh, &lastMsg, &lastType, &fromMe, &lastTS, &unread, &arch, &pin, &pinAt, &muteEnd, &mUnread, &aiExcl)
 
 	if scanErr == nil {
 		if _, err := tx.Exec(
 			`INSERT INTO chats (account_id, chat_jid, name, is_group, is_channel, last_message, last_message_type, last_from_me, last_ts,
-			                    unread_count, archived, pinned, pinned_at, mute_end_time, marked_unread)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			                    unread_count, archived, pinned, pinned_at, mute_end_time, marked_unread, ai_excluded)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			 ON CONFLICT(account_id, chat_jid) DO UPDATE SET
 				name = CASE WHEN chats.name != '' THEN chats.name ELSE excluded.name END,
 				last_message = CASE WHEN excluded.last_ts > chats.last_ts THEN excluded.last_message ELSE chats.last_message END,
@@ -1006,10 +1026,11 @@ func (s *MetaStore) MergeChatJID(accountID, oldJID, newJID string) error {
 				pinned = CASE WHEN chats.pinned = 1 OR excluded.pinned = 1 THEN 1 ELSE 0 END,
 				pinned_at = MAX(chats.pinned_at, excluded.pinned_at),
 				mute_end_time = CASE WHEN chats.mute_end_time != 0 THEN chats.mute_end_time ELSE excluded.mute_end_time END,
-				marked_unread = CASE WHEN chats.marked_unread = 1 OR excluded.marked_unread = 1 THEN 1 ELSE 0 END`,
+				marked_unread = CASE WHEN chats.marked_unread = 1 OR excluded.marked_unread = 1 THEN 1 ELSE 0 END,
+				ai_excluded = CASE WHEN chats.ai_excluded = 1 OR excluded.ai_excluded = 1 THEN 1 ELSE 0 END`,
 			accID, newClean, name, boolToInt(strings.HasSuffix(newClean, "@g.us")) | isGrp,
 			boolToInt(strings.HasSuffix(newClean, "@newsletter")) | isCh,
-			lastMsg, lastType, fromMe, lastTS, unread, arch, pin, pinAt, muteEnd, mUnread,
+			lastMsg, lastType, fromMe, lastTS, unread, arch, pin, pinAt, muteEnd, mUnread, aiExcl,
 		); err != nil {
 			_ = tx.Rollback()
 			return err
@@ -1131,7 +1152,7 @@ func (s *MetaStore) ListChats(accountID string, limit int) ([]StoredChat, error)
 	rows, err := s.db.Query(
 		`SELECT account_id, chat_jid, name, is_group, is_channel, last_message,
 		        last_message_type, last_from_me, last_ts, unread_count,
-		        archived, pinned, pinned_at, mute_end_time, marked_unread
+		        archived, pinned, pinned_at, mute_end_time, marked_unread, COALESCE(ai_excluded, 0)
 		 FROM chats
 		 WHERE account_id = ?
 		   AND (
@@ -1141,6 +1162,7 @@ func (s *MetaStore) ListChats(accountID string, limit int) ([]StoredChat, error)
 		     OR archived = 1
 		     OR unread_count > 0
 		     OR marked_unread = 1
+		     OR COALESCE(ai_excluded, 0) = 1
 		     OR is_group = 1
 		     OR is_channel = 1
 		     OR EXISTS (SELECT 1 FROM chat_list_members clm WHERE clm.account_id = ? AND clm.chat_jid = chats.chat_jid)
@@ -1156,11 +1178,11 @@ func (s *MetaStore) ListChats(accountID string, limit int) ([]StoredChat, error)
 	seen := make(map[string]bool)
 	scanChatRow := func(r *sql.Rows) (StoredChat, bool) {
 		var c StoredChat
-		var isGrp, isCh, fromMe, arch, pin, mUnread int
+		var isGrp, isCh, fromMe, arch, pin, mUnread, aiExcl int
 		if err := r.Scan(
 			&c.AccountID, &c.ChatJID, &c.Name, &isGrp, &isCh, &c.LastMessage,
 			&c.LastMessageType, &fromMe, &c.LastTS, &c.UnreadCount,
-			&arch, &pin, &c.PinnedAt, &c.MuteEndTime, &mUnread,
+			&arch, &pin, &c.PinnedAt, &c.MuteEndTime, &mUnread, &aiExcl,
 		); err != nil {
 			return c, false
 		}
@@ -1170,6 +1192,7 @@ func (s *MetaStore) ListChats(accountID string, limit int) ([]StoredChat, error)
 		c.Archived = arch == 1
 		c.Pinned = pin == 1
 		c.MarkedUnread = mUnread == 1
+		c.AIExcluded = aiExcl == 1
 		return c, true
 	}
 	for rows.Next() {
@@ -1184,7 +1207,7 @@ func (s *MetaStore) ListChats(accountID string, limit int) ([]StoredChat, error)
 	listRows, lErr := s.db.Query(
 		`SELECT account_id, chat_jid, name, is_group, is_channel, last_message,
 		        last_message_type, last_from_me, last_ts, unread_count,
-		        archived, pinned, pinned_at, mute_end_time, marked_unread
+		        archived, pinned, pinned_at, mute_end_time, marked_unread, COALESCE(ai_excluded, 0)
 		 FROM chats
 		 WHERE account_id = ?
 		   AND EXISTS (
@@ -1338,4 +1361,195 @@ func (s *MetaStore) GetMessageMediaFull(accountID, messageID string) (string, st
 func (s *MetaStore) GetMessageMedia(accountID, messageID string) (string, string, string, error) {
 	p, fname, mtype, _, err := s.GetMessageMediaFull(accountID, messageID)
 	return p, fname, mtype, err
+}
+
+type RecentMessageItem struct {
+	ID              int64             `json:"id"`
+	AccountID       string            `json:"account_id"`
+	MessageID       string            `json:"message_id"`
+	ChatJID         string            `json:"chat_jid"`
+	ChatName        string            `json:"chat_name"`
+	IsGroup         bool              `json:"is_group"`
+	IsChannel       bool              `json:"is_channel"`
+	ChatUnreadCount int               `json:"chat_unread_count"`
+	ChatArchived    bool              `json:"chat_archived"`
+	ChatMuted       bool              `json:"chat_muted"`
+	ChatAIExcluded  bool              `json:"chat_ai_excluded"`
+	ListIDs         []string          `json:"list_ids,omitempty"`
+	Sender          string            `json:"sender"`
+	SenderName      string            `json:"sender_name"`
+	Body            string            `json:"body"`
+	MsgType         string            `json:"msg_type"`
+	FromMe          bool              `json:"from_me"`
+	Timestamp       int64             `json:"timestamp"`
+	HasMedia        bool              `json:"has_media"`
+	MediaAvailable  bool              `json:"media_available"`
+	MediaFilename   string            `json:"media_filename,omitempty"`
+	MediaMimetype   string            `json:"media_mimetype,omitempty"`
+	ReplyToID       string            `json:"reply_to_id,omitempty"`
+	Reactions       map[string]string `json:"reactions,omitempty"`
+}
+
+type RecentMessagesFilter struct {
+	SinceHours        float64
+	UnreadOnly        bool
+	ListName          string
+	ExcludeArchived   bool
+	ExcludeMuted      bool
+	ExcludeAIExcluded bool
+	ExcludedChatJIDs  []string
+	Query             string
+	Limit             int
+	IncludeOwn        bool
+}
+
+func (s *MetaStore) ListRecentMessages(accountID string, f RecentMessagesFilter) ([]RecentMessageItem, error) {
+	if s == nil || s.db == nil {
+		return []RecentMessageItem{}, nil
+	}
+	accID := normalizeAccountID(accountID)
+	limit := f.Limit
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	nowSec := time.Now().Unix()
+
+	clauses := []string{"m.account_id = ?"}
+	args := []interface{}{accID}
+
+	if f.SinceHours > 0 {
+		cutoff := nowSec - int64(f.SinceHours*3600)
+		clauses = append(clauses, "m.timestamp >= ?")
+		args = append(args, cutoff)
+	}
+	if !f.IncludeOwn {
+		clauses = append(clauses, "m.from_me = 0")
+	}
+	if f.UnreadOnly {
+		clauses = append(clauses, "(c.unread_count > 0 OR c.marked_unread = 1)")
+	}
+	if f.ExcludeArchived {
+		clauses = append(clauses, "c.archived = 0")
+	}
+	if f.ExcludeMuted {
+		clauses = append(clauses, "(c.mute_end_time = 0 OR (c.mute_end_time > 0 AND c.mute_end_time <= ?))")
+		args = append(args, nowSec)
+	}
+	if f.ExcludeAIExcluded {
+		clauses = append(clauses, "COALESCE(c.ai_excluded, 0) = 0")
+	}
+	if ln := strings.TrimSpace(f.ListName); ln != "" {
+		clauses = append(clauses, `EXISTS (
+			SELECT 1 FROM chat_list_members clm
+			JOIN chat_lists cl ON cl.account_id = clm.account_id AND cl.list_id = clm.list_id
+			WHERE clm.account_id = m.account_id
+			  AND clm.chat_jid = m.chat_jid
+			  AND cl.deleted = 0 AND cl.is_active = 1
+			  AND (LOWER(TRIM(cl.name)) = LOWER(?) OR cl.list_id = ?)
+		)`)
+		args = append(args, ln, ln)
+	}
+	if q := strings.TrimSpace(f.Query); q != "" {
+		like := "%" + strings.ToLower(q) + "%"
+		clauses = append(clauses, "(LOWER(m.body) LIKE ? OR LOWER(m.sender_name) LIKE ? OR LOWER(c.name) LIKE ? OR LOWER(m.chat_jid) LIKE ?)")
+		args = append(args, like, like, like, like)
+	}
+
+	excludedSet := make(map[string]bool, len(f.ExcludedChatJIDs))
+	for _, raw := range f.ExcludedChatJIDs {
+		if j := strings.TrimSpace(raw); j != "" {
+			excludedSet[strings.ToLower(j)] = true
+		}
+	}
+
+	queryLimit := limit
+	if len(excludedSet) > 0 {
+		queryLimit = limit + len(excludedSet)*10
+		if queryLimit > 500 {
+			queryLimit = 500
+		}
+	}
+
+	sqlStr := `SELECT m.id, m.account_id, m.message_id, m.chat_jid, COALESCE(c.name, ''),
+	                  COALESCE(c.is_group, 0), COALESCE(c.is_channel, 0),
+	                  COALESCE(c.unread_count, 0), COALESCE(c.archived, 0),
+	                  COALESCE(c.mute_end_time, 0), COALESCE(c.ai_excluded, 0),
+	                  m.sender, m.sender_name, m.body, m.msg_type, m.from_me, m.timestamp,
+	                  m.has_media, m.media_path, m.media_filename, m.media_mimetype,
+	                  COALESCE(m.media_meta_json, ''), m.reply_to_id, m.reactions_json
+	           FROM messages m
+	           JOIN chats c ON c.account_id = m.account_id AND c.chat_jid = m.chat_jid
+	           WHERE ` + strings.Join(clauses, " AND ") + `
+	           ORDER BY m.timestamp DESC, m.id DESC
+	           LIMIT ?`
+	args = append(args, queryLimit)
+
+	rows, err := s.db.Query(sqlStr, args...)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]RecentMessageItem, 0)
+	for rows.Next() {
+		var it RecentMessageItem
+		var isGrp, isCh, arch, aiExcl, fromMe, hasMedia int
+		var muteEnd int64
+		var mediaPath, metaJSON, reactRaw string
+		if err := rows.Scan(
+			&it.ID, &it.AccountID, &it.MessageID, &it.ChatJID, &it.ChatName,
+			&isGrp, &isCh, &it.ChatUnreadCount, &arch, &muteEnd, &aiExcl,
+			&it.Sender, &it.SenderName, &it.Body, &it.MsgType, &fromMe, &it.Timestamp,
+			&hasMedia, &mediaPath, &it.MediaFilename, &it.MediaMimetype,
+			&metaJSON, &it.ReplyToID, &reactRaw,
+		); err != nil {
+			continue
+		}
+		if excludedSet[strings.ToLower(it.ChatJID)] {
+			continue
+		}
+		it.IsGroup = isGrp == 1
+		it.IsChannel = isCh == 1
+		it.ChatArchived = arch == 1
+		it.ChatMuted = muteEnd < 0 || muteEnd > nowSec
+		it.ChatAIExcluded = aiExcl == 1
+		it.FromMe = fromMe == 1
+		it.HasMedia = hasMedia == 1
+		it.MediaAvailable = strings.TrimSpace(mediaPath) != "" || strings.TrimSpace(metaJSON) != ""
+		if reactRaw != "" && reactRaw != "{}" {
+			var rmap map[string]string
+			if json.Unmarshal([]byte(reactRaw), &rmap) == nil && len(rmap) > 0 {
+				it.Reactions = rmap
+			}
+		}
+		out = append(out, it)
+		if len(out) >= limit {
+			break
+		}
+	}
+	_ = rows.Close()
+
+	memberRows, mErr := s.db.Query(
+		`SELECT clm.chat_jid, clm.list_id
+		 FROM chat_list_members clm
+		 JOIN chat_lists cl ON cl.account_id = clm.account_id AND cl.list_id = clm.list_id
+		 WHERE clm.account_id = ? AND cl.deleted = 0 AND cl.is_active = 1`,
+		accID,
+	)
+	listMap := make(map[string][]string)
+	if mErr == nil {
+		for memberRows.Next() {
+			var jid, lid string
+			if memberRows.Scan(&jid, &lid) == nil {
+				listMap[jid] = append(listMap[jid], lid)
+			}
+		}
+		_ = memberRows.Close()
+	}
+
+	for i := range out {
+		if lids := listMap[out[i].ChatJID]; len(lids) > 0 {
+			out[i].ListIDs = lids
+		}
+	}
+	return out, nil
 }

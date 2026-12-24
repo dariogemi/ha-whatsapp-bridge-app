@@ -259,9 +259,9 @@ func (m *BridgeManager) handleChatsBulk(w http.ResponseWriter, r *http.Request) 
 	}
 	action := strings.ToLower(strings.TrimSpace(req.Action))
 	switch action {
-	case "archive", "unarchive", "mark_read", "mark_unread", "delete":
+	case "archive", "unarchive", "mark_read", "mark_unread", "delete", "ai_exclude", "ai_include":
 	default:
-		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "invalid action (expected archive, unarchive, mark_read, mark_unread, delete)"})
+		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "invalid action (expected archive, unarchive, mark_read, mark_unread, delete, ai_exclude, ai_include)"})
 		return
 	}
 	if len(req.ChatJIDs) == 0 {
@@ -294,13 +294,19 @@ func (m *BridgeManager) handleChatsBulk(w http.ResponseWriter, r *http.Request) 
 			err = m.meta.SetChatReadState(accID, jidStr, false)
 		case "delete":
 			err = m.meta.DeleteChat(accID, jidStr)
+		case "ai_exclude":
+			err = m.meta.SetChatAIExcluded(accID, jidStr, true)
+		case "ai_include":
+			err = m.meta.SetChatAIExcluded(accID, jidStr, false)
 		}
 		if err != nil {
 			failed++
 			continue
 		}
 		updated++
-		validJIDs = append(validJIDs, jidStr)
+		if action != "ai_exclude" && action != "ai_include" {
+			validJIDs = append(validJIDs, jidStr)
+		}
 	}
 
 	m.mu.RLock()
@@ -559,9 +565,106 @@ func (m *BridgeManager) handleChatByJID(w http.ResponseWriter, r *http.Request) 
 			"chat_jid":   chatJID,
 			"deleted":    true,
 		})
+	case "ai-exclude":
+		if r.Method != http.MethodPost {
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			Excluded bool `json:"excluded"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "Invalid JSON body"})
+			return
+		}
+		if err := m.meta.SetChatAIExcluded(m.AccountID(), chatJID, req.Excluded); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"ok": false, "details": err.Error()})
+			return
+		}
+		m.broadcastChatsSynced("ai_exclude_api")
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"ok":          true,
+			"account_id":  m.AccountID(),
+			"chat_jid":    chatJID,
+			"ai_excluded": req.Excluded,
+		})
 	default:
 		writeJSON(w, http.StatusNotFound, map[string]interface{}{"ok": false, "details": "unknown chat endpoint"})
 	}
+}
+
+func parseQueryBool(raw string, def bool) bool {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	switch v {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return def
+	}
+}
+
+func (m *BridgeManager) handleRecentMessages(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !m.checkAPIKey(r, false) {
+		writeJSON(w, http.StatusUnauthorized, map[string]interface{}{"ok": false, "details": "Invalid or missing API Key"})
+		return
+	}
+
+	q := r.URL.Query()
+	sinceHours := 24.0
+	if raw := strings.TrimSpace(q.Get("since_hours")); raw != "" {
+		if f, err := strconv.ParseFloat(raw, 64); err == nil && f >= 0 {
+			if f > 720 {
+				f = 720
+			}
+			sinceHours = f
+		}
+	}
+	limit := 50
+	if raw := strings.TrimSpace(q.Get("limit")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 200 {
+			limit = n
+		}
+	}
+	var excludedChats []string
+	if raw := strings.TrimSpace(q.Get("excluded_chats")); raw != "" {
+		for _, part := range strings.Split(raw, ",") {
+			if clean := strings.TrimSpace(part); clean != "" {
+				excludedChats = append(excludedChats, clean)
+			}
+		}
+	}
+
+	filter := RecentMessagesFilter{
+		SinceHours:        sinceHours,
+		UnreadOnly:        parseQueryBool(q.Get("unread_only"), false),
+		ListName:          strings.TrimSpace(q.Get("list_name")),
+		ExcludeArchived:   parseQueryBool(q.Get("exclude_archived"), true),
+		ExcludeMuted:      parseQueryBool(q.Get("exclude_muted"), false),
+		ExcludeAIExcluded: parseQueryBool(q.Get("exclude_ai_excluded"), true),
+		ExcludedChatJIDs:  excludedChats,
+		Query:             strings.TrimSpace(q.Get("query")),
+		Limit:             limit,
+		IncludeOwn:        parseQueryBool(q.Get("include_own"), false),
+	}
+
+	items, err := m.meta.ListRecentMessages(m.AccountID(), filter)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"ok": false, "details": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"ok":          true,
+		"account_id":  m.AccountID(),
+		"count":       len(items),
+		"since_hours": sinceHours,
+		"messages":    items,
+	})
 }
 
 func (m *BridgeManager) handleMediaByID(w http.ResponseWriter, r *http.Request) {

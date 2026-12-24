@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WhatsApp Bridge Studio · Panel de Control v2.9.0</title>
+  <title>WhatsApp Bridge Studio · Panel de Control v2.10.0</title>
   <style>
     :root {
       --bg: #070a13;
@@ -767,7 +767,7 @@
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-12.5 7.5L3 20.5l1.6-5.2A8.5 8.5 0 1 1 21 11.5z"/></svg>
         </div>
         <div>
-          <h1>WhatsApp Bridge Studio <span style="font-size:0.78rem;color:var(--muted);font-weight:400;" id="verBadge">v2.9.0</span></h1>
+          <h1>WhatsApp Bridge Studio <span style="font-size:0.78rem;color:var(--muted);font-weight:400;" id="verBadge">v2.10.0</span></h1>
           <p id="subInfo">Cargando estado del servicio...</p>
         </div>
       </div>
@@ -851,14 +851,32 @@
               <div class="wa-avatar" id="chatPeerAvatar" style="width:38px;height:38px;font-size:0.84rem;">WA</div>
               <div style="min-width:0;">
                 <div class="wa-peer-name" id="chatPeerName">Seleccioná un chat</div>
-                <div class="wa-peer-sub" id="chatPeerSub">Historial local SQLite + WebSocket en vivo</div>
+                <div class="wa-peer-sub" id="chatPeerSub" title="Clic para copiar ID" style="cursor:pointer;">Historial local SQLite + WebSocket en vivo</div>
               </div>
             </div>
             <div class="wa-head-actions">
+              <button class="wa-icon-btn" id="btnCopyChatId" type="button" title="Copiar ID del chat" style="display:none;">📋</button>
+              <button class="wa-icon-btn" id="btnChatInfo" type="button" title="Info del chat y snippet YAML" style="display:none;">ℹ️</button>
+              <button class="wa-icon-btn" id="btnAiExcludeChat" type="button" title="Excluir / Permitir en IA" style="display:none;">🤖</button>
               <button class="wa-icon-btn" id="btnPinChat" type="button" title="Fijar / Desfijar chat" style="display:none;">📌</button>
               <button class="wa-icon-btn" id="btnArchiveChat" type="button" title="Archivar / Desarchivar chat" style="display:none;">📥</button>
               <button class="wa-icon-btn" id="btnTogglePollDrawer" type="button" title="Enviar encuesta">📊 Encuesta</button>
               <button class="wa-icon-btn" id="btnToggleChatFS" type="button" title="Expandir pantalla completa">⛶</button>
+            </div>
+          </div>
+          <div class="wa-poll-drawer" id="chatInfoModal" style="z-index:18;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong id="infoModalTitle" style="font-size:0.9rem; color:#e9edef;">Info del chat</strong>
+              <button class="wa-icon-btn" id="btnCloseInfoModal" type="button">✕</button>
+            </div>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <code id="infoModalJid" style="flex:1; padding:6px 8px; background:#0b141a; border:1px solid #222e35; border-radius:6px; font-size:0.78rem; word-break:break-all;"></code>
+              <button class="btn btn-gold btn-sm" id="btnInfoCopyId" type="button">📋 Copiar ID</button>
+            </div>
+            <pre id="infoModalYaml" class="snippet" style="margin:0; font-size:0.75rem;"></pre>
+            <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+              <button class="btn btn-sm" id="btnInfoAiToggle" type="button">🚫 Excluir de IA</button>
+              <button class="btn btn-gold btn-sm" id="btnInfoCopyYaml" type="button">📄 Copiar YAML</button>
             </div>
           </div>
 
@@ -1286,6 +1304,59 @@
       }[c]));
     }
 
+    async function copyTextSafe(text) {
+      const val = String(text || '');
+      if (!val) return false;
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(val);
+          return true;
+        }
+      } catch (_) {}
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = val;
+        ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return Boolean(ok);
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function buildHaYamlSnippet(chat) {
+      const jid = String((chat && (chat.chat_jid || chat.jid)) || '');
+      const isGrp = Boolean(chat && (chat.is_group || chat.is_channel || chat.type === 'group' || chat.type === 'channel') || jid.endsWith('@g.us') || jid.endsWith('@newsletter'));
+      const key = isGrp ? 'group_id' : 'recipient';
+      return `action: whatsapp_studio.send_message\ndata:\n  ${key}: "${jid}"\n  message: "Hola desde Home Assistant!"`;
+    }
+
+    async function toggleAiExcludedChat(jid, excluded) {
+      if (!jid) return;
+      try {
+        const res = await apiFetch(`./api/chats/${encodeURIComponent(jid)}/ai-exclude`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ excluded: Boolean(excluded) }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.ok === false) throw new Error(data.details || `HTTP ${res.status}`);
+        const found = CHATS_LIST.find(c => c.chat_jid === jid);
+        if (found) found.ai_excluded = Boolean(excluded);
+        if (ACTIVE_CHAT_META && ACTIVE_CHAT_META.chat_jid === jid) ACTIVE_CHAT_META.ai_excluded = Boolean(excluded);
+        renderChatList();
+        updateActiveChatHeader();
+        showChatToast(excluded ? 'Chat excluido del Inbox IA y Assist' : 'Chat habilitado para IA y Assist');
+      } catch (err) {
+        showChatToast(`Error actualizando exclusión IA: ${err.message}`, true);
+      }
+    }
+
     function chatMediaURL(msgId, isAudio = false) {
       const tok = getSessionKey();
       const qTok = tok ? `&token=${encodeURIComponent(tok)}` : '';
@@ -1514,7 +1585,8 @@
             copyBtn.onclick = async () => {
               const base = window.location.origin;
               const curl = `curl -X ${mUp} "${base}${path}" -H "X-Account-ID: ${CURRENT_ACCOUNT_ID}" -H "Content-Type: application/json"`;
-              try { await navigator.clipboard.writeText(curl); showBox('cfgMsg', 'ok', `cURL copiado: ${path}`); } catch (_) {}
+              const ok = await copyTextSafe(curl);
+              if (ok) showBox('cfgMsg', 'ok', `cURL copiado: ${path}`);
             };
             row.append(left, copyBtn);
             box.appendChild(row);
@@ -1710,7 +1782,17 @@
         btnCopy.className = 'btn btn-sm';
         btnCopy.textContent = 'Copiar ID';
         btnCopy.onclick = async () => {
-          try { await navigator.clipboard.writeText(g.jid); showBox('groupsMsg', 'ok', `ID copiado: ${g.jid}`); } catch (_) {}
+          const ok = await copyTextSafe(g.jid);
+          showBox('groupsMsg', ok ? 'ok' : 'info', ok ? `ID copiado: ${g.jid}` : `ID: ${g.jid}`);
+        };
+        const btnYaml = document.createElement('button');
+        btnYaml.type = 'button';
+        btnYaml.className = 'btn btn-sm';
+        btnYaml.style.marginLeft = '6px';
+        btnYaml.textContent = 'YAML';
+        btnYaml.onclick = async () => {
+          const ok = await copyTextSafe(buildHaYamlSnippet(g));
+          showBox('groupsMsg', ok ? 'ok' : 'info', ok ? `Snippet YAML copiado para ${g.name || g.jid}` : 'No se pudo copiar automáticamente');
         };
         const btnUse = document.createElement('button');
         btnUse.type = 'button';
@@ -1732,6 +1814,7 @@
           openChat(g.jid, { chat_jid: g.jid, name: g.name, is_group: g.type === 'group', is_channel: g.type === 'channel' });
         };
         tdAct.appendChild(btnCopy);
+        tdAct.appendChild(btnYaml);
         tdAct.appendChild(btnUse);
         tdAct.appendChild(btnOpen);
         tr.append(tdName, tdType, tdRole, tdCount, tdJid, tdAct);
@@ -1881,6 +1964,13 @@
         muteEl.textContent = '🔇';
         muteEl.style.fontSize = '0.72rem';
         rightMeta.appendChild(muteEl);
+      }
+      if (c.ai_excluded) {
+        const aiEl = document.createElement('span');
+        aiEl.textContent = '🚫🤖';
+        aiEl.style.fontSize = '0.72rem';
+        aiEl.title = 'Excluido de IA';
+        rightMeta.appendChild(aiEl);
       }
       if (Number(c.unread_count || 0) > 0 || c.marked_unread) {
         const badge = document.createElement('span');
@@ -2134,6 +2224,9 @@
       const subEl = document.getElementById('chatPeerSub');
       const pinBtn = document.getElementById('btnPinChat');
       const archBtn = document.getElementById('btnArchiveChat');
+      const copyBtn = document.getElementById('btnCopyChatId');
+      const infoBtn = document.getElementById('btnChatInfo');
+      const aiBtn = document.getElementById('btnAiExcludeChat');
       if (!ACTIVE_CHAT_JID) {
         av.className = 'wa-avatar';
         av.textContent = 'WA';
@@ -2141,6 +2234,10 @@
         subEl.textContent = 'Historial local SQLite + WebSocket en vivo';
         if (pinBtn) pinBtn.style.display = 'none';
         if (archBtn) archBtn.style.display = 'none';
+        if (copyBtn) copyBtn.style.display = 'none';
+        if (infoBtn) infoBtn.style.display = 'none';
+        if (aiBtn) aiBtn.style.display = 'none';
+        document.getElementById('chatInfoModal')?.classList.remove('open');
         return;
       }
       const m = CHATS_LIST.find(c => c.chat_jid === ACTIVE_CHAT_JID) || ACTIVE_CHAT_META || {};
@@ -2153,6 +2250,21 @@
       av.appendChild(hImg);
       nameEl.textContent = m.name || ACTIVE_CHAT_JID;
       subEl.textContent = ACTIVE_CHAT_JID;
+      if (copyBtn) copyBtn.style.display = 'inline-flex';
+      if (infoBtn) infoBtn.style.display = 'inline-flex';
+      if (aiBtn) {
+        aiBtn.style.display = 'inline-flex';
+        aiBtn.textContent = m.ai_excluded ? '🚫🤖' : '🤖';
+        aiBtn.title = m.ai_excluded ? 'Permitir en Inbox IA y Assist' : 'Excluir de Inbox IA y Assist';
+      }
+      const infoTitle = document.getElementById('infoModalTitle');
+      const infoJid = document.getElementById('infoModalJid');
+      const infoYaml = document.getElementById('infoModalYaml');
+      const infoAiBtn = document.getElementById('btnInfoAiToggle');
+      if (infoTitle) infoTitle.textContent = m.name || ACTIVE_CHAT_JID;
+      if (infoJid) infoJid.textContent = ACTIVE_CHAT_JID;
+      if (infoYaml) infoYaml.textContent = buildHaYamlSnippet({ ...m, chat_jid: ACTIVE_CHAT_JID });
+      if (infoAiBtn) infoAiBtn.textContent = m.ai_excluded ? '✅ Permitir en IA' : '🚫 Excluir de IA';
       if (pinBtn) {
         pinBtn.style.display = 'inline-flex';
         pinBtn.textContent = m.pinned ? '📍' : '📌';
@@ -2863,6 +2975,45 @@
       } catch (err) {
         showBox('chatErrBox', 'err', `Error leyendo archivo: ${err.message}`);
       }
+    });
+    document.getElementById('btnCopyChatId')?.addEventListener('click', async () => {
+      if (!ACTIVE_CHAT_JID) return;
+      const ok = await copyTextSafe(ACTIVE_CHAT_JID);
+      showChatToast(ok ? `ID copiado: ${ACTIVE_CHAT_JID}` : `ID: ${ACTIVE_CHAT_JID}`);
+    });
+    document.getElementById('chatPeerSub')?.addEventListener('click', async () => {
+      if (!ACTIVE_CHAT_JID) return;
+      const ok = await copyTextSafe(ACTIVE_CHAT_JID);
+      showChatToast(ok ? `ID copiado: ${ACTIVE_CHAT_JID}` : `ID: ${ACTIVE_CHAT_JID}`);
+    });
+    document.getElementById('btnChatInfo')?.addEventListener('click', () => {
+      if (!ACTIVE_CHAT_JID) return;
+      updateActiveChatHeader();
+      document.getElementById('chatInfoModal')?.classList.toggle('open');
+    });
+    document.getElementById('btnCloseInfoModal')?.addEventListener('click', () => {
+      document.getElementById('chatInfoModal')?.classList.remove('open');
+    });
+    document.getElementById('btnInfoCopyId')?.addEventListener('click', async () => {
+      if (!ACTIVE_CHAT_JID) return;
+      const ok = await copyTextSafe(ACTIVE_CHAT_JID);
+      showChatToast(ok ? `ID copiado: ${ACTIVE_CHAT_JID}` : `ID: ${ACTIVE_CHAT_JID}`);
+    });
+    document.getElementById('btnInfoCopyYaml')?.addEventListener('click', async () => {
+      if (!ACTIVE_CHAT_JID) return;
+      const m = CHATS_LIST.find(c => c.chat_jid === ACTIVE_CHAT_JID) || ACTIVE_CHAT_META || {};
+      const ok = await copyTextSafe(buildHaYamlSnippet({ ...m, chat_jid: ACTIVE_CHAT_JID }));
+      showChatToast(ok ? 'Snippet YAML copiado' : 'No se pudo copiar automáticamente');
+    });
+    document.getElementById('btnAiExcludeChat')?.addEventListener('click', () => {
+      if (!ACTIVE_CHAT_JID) return;
+      const m = CHATS_LIST.find(c => c.chat_jid === ACTIVE_CHAT_JID) || ACTIVE_CHAT_META || {};
+      toggleAiExcludedChat(ACTIVE_CHAT_JID, !m.ai_excluded);
+    });
+    document.getElementById('btnInfoAiToggle')?.addEventListener('click', () => {
+      if (!ACTIVE_CHAT_JID) return;
+      const m = CHATS_LIST.find(c => c.chat_jid === ACTIVE_CHAT_JID) || ACTIVE_CHAT_META || {};
+      toggleAiExcludedChat(ACTIVE_CHAT_JID, !m.ai_excluded);
     });
     document.getElementById('btnPreviewRec').addEventListener('click', () => stopAudioRecording('preview'));
     document.getElementById('btnSendRec').addEventListener('click', () => stopAudioRecording('send'));

@@ -41,6 +41,7 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_sync_chats)
     websocket_api.async_register_command(hass, ws_archive_chat)
     websocket_api.async_register_command(hass, ws_pin_chat)
+    websocket_api.async_register_command(hass, ws_ai_exclude_chat)
     websocket_api.async_register_command(hass, ws_list_messages)
     websocket_api.async_register_command(hass, ws_send_message)
     websocket_api.async_register_command(hass, ws_react_message)
@@ -405,11 +406,38 @@ async def ws_get_avatar(
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): "whatsapp_studio/ai_exclude_chat",
+        vol.Optional("entry_id"): str,
+        vol.Required("chat_jid"): str,
+        vol.Required("excluded"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_ai_exclude_chat(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    coord = _resolve_coord(hass, msg.get("entry_id"))
+    if coord is None:
+        connection.send_error(msg["id"], "not_found", "No WhatsApp Bridge Studio instance configured.")
+        return
+    try:
+        res = await coord.client.async_set_chat_ai_excluded(
+            msg["chat_jid"], bool(msg["excluded"])
+        )
+        connection.send_result(msg["id"], res)
+    except BridgeAPIError as err:
+        connection.send_error(msg["id"], "bridge_error", str(err))
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): "whatsapp_studio/bulk_chats",
         vol.Optional("entry_id"): str,
         vol.Required("chat_jids"): [str],
         vol.Required("action"): vol.In(
-            ["archive", "unarchive", "mark_read", "mark_unread", "delete"]
+            ["archive", "unarchive", "mark_read", "mark_unread", "delete", "ai_exclude", "ai_include"]
         ),
     }
 )

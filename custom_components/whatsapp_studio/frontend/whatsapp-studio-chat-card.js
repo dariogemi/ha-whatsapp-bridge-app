@@ -1,6 +1,6 @@
-/* WhatsApp Bridge Studio — Full-Screen WhatsApp Web Dashboard Card (v2.9.0) */
+/* WhatsApp Bridge Studio — Full-Screen WhatsApp Web Dashboard Card (v2.10.0) */
 (() => {
-  const CARD_VERSION = "2.9.0";
+  const CARD_VERSION = "2.10.0";
 
   const AVATAR_PALETTE = [
     "#00a884",
@@ -145,6 +145,38 @@
     return jid.split("@")[0] || "Chat";
   }
 
+  async function copyTextSafe(text) {
+    const val = String(text || "");
+    if (!val) return false;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(val);
+        return true;
+      }
+    } catch (_) {}
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = val;
+      ta.setAttribute("readonly", "");
+      ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return Boolean(ok);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function buildHaYamlSnippet(chat) {
+    const jid = String(chat?.chat_jid || "");
+    const isGrp = Boolean(chat?.is_group || chat?.is_channel || jid.endsWith("@g.us") || jid.endsWith("@newsletter"));
+    const targetKey = isGrp ? "group_id" : "recipient";
+    return `action: whatsapp_studio.send_message\ndata:\n  ${targetKey}: "${jid}"\n  message: "Hello from Home Assistant!"`;
+  }
+
   function isInLovelaceEditMode(el) {
     try {
       if (window.location.search.includes("edit=1")) return true;
@@ -228,6 +260,7 @@
       this._lists = [];
       this._archivedCount = 0;
       this._showArchived = false;
+      this._showInfoModal = false;
       this._syncingChats = false;
       this._statusMsg = "";
       this._statusTimer = null;
@@ -623,6 +656,39 @@
         this._errorMsg = err?.message || String(err);
         this._renderHeaderControls();
       }
+    }
+
+    async _toggleAiExcluded(chatJid, excluded) {
+      if (!chatJid) return;
+      try {
+        const payload = {
+          type: "whatsapp_studio/ai_exclude_chat",
+          chat_jid: chatJid,
+          excluded: Boolean(excluded),
+        };
+        if (this._selectedEntryId) payload.entry_id = this._selectedEntryId;
+        await this._callWS(payload);
+        const found = this._chats.find((c) => c.chat_jid === chatJid);
+        if (found) found.ai_excluded = Boolean(excluded);
+        this._showToast(excluded ? "Chat excluded from AI Inbox & Assist" : "Chat allowed in AI Inbox & Assist");
+        this._renderChatList();
+        this._renderChatHeader();
+        if (this._showInfoModal) this._renderModal();
+      } catch (err) {
+        this._errorMsg = err?.message || String(err);
+        this._renderHeaderControls();
+      }
+    }
+
+    async _copyChatId(jid) {
+      const ok = await copyTextSafe(jid);
+      this._showToast(ok ? `Copied ID: ${jid}` : `ID: ${jid}`);
+    }
+
+    async _copyChatYaml(chat) {
+      const yaml = buildHaYamlSnippet(chat);
+      const ok = await copyTextSafe(yaml);
+      this._showToast(ok ? "Copied Home Assistant YAML snippet" : "Copy failed — select manually");
     }
 
     async _togglePinChat(chatJid, pinned) {
@@ -1636,7 +1702,7 @@
         const unread = c.unread_count > 0 || Boolean(c.marked_unread);
         const ticks = c.last_from_me ? `<span class="checks">✓✓ </span>` : "";
         const isMuted = Number(c.mute_end_time || 0) < 0 || Number(c.mute_end_time || 0) > nowSec;
-        const flags = `${c.archived && !this._showArchived ? "📥" : ""}${c.pinned ? "📌" : ""}${isMuted ? "🔇" : ""}`;
+        const flags = `${c.archived && !this._showArchived ? "📥" : ""}${c.pinned ? "📌" : ""}${isMuted ? "🔇" : ""}${c.ai_excluded ? "🚫🤖" : ""}`;
         const fallbackPreview = c.is_channel ? "WhatsApp channel" : (c.is_group ? "Group chat" : "Contact · tap to message");
         const avCached = this._avatarCache.get(c.chat_jid);
         const avInner =
@@ -1719,10 +1785,13 @@
           <div class="avatar sm" data-avatar-jid="${escapeHtml(this._selectedChatJid)}" style="background:${bg}">${avInner}</div>
           <div style="min-width:0">
             <div class="hdr-title">${escapeHtml(title)}</div>
-            <div class="hdr-sub">${escapeHtml(this._selectedChatJid)}</div>
+            <div class="hdr-sub" id="hdrCopyJid" title="Click to copy Chat ID" style="cursor:pointer;">${escapeHtml(this._selectedChatJid)}</div>
           </div>
         </div>
         <div class="hdr-actions">
+          <button class="icon-btn" id="btnCopyJid" title="Copy Chat ID">📋</button>
+          <button class="icon-btn" id="btnChatInfo" title="Chat Info &amp; YAML Snippet">ℹ️</button>
+          <button class="icon-btn" id="btnAiExclude" title="${chat.ai_excluded ? "Allow in AI Inbox & Assist" : "Exclude from AI Inbox & Assist"}" style="${chat.ai_excluded ? "color:#fca5a5;" : ""}">${chat.ai_excluded ? "🚫🤖" : "🤖"}</button>
           <button class="icon-btn" id="btnPinChat" title="${chat.pinned ? "Unpin chat" : "Pin chat"}">${chat.pinned ? "📍" : "📌"}</button>
           <button class="icon-btn" id="btnArchiveChat" title="${chat.archived ? "Unarchive chat" : "Archive chat"}">${chat.archived ? "📤" : "📥"}</button>
           <button class="icon-btn" id="btnSendPoll" title="Send Poll">📊</button>
@@ -1733,6 +1802,15 @@
         this._mobilePane = "list";
         this._renderLayoutState();
       });
+      hdr.querySelector("#hdrCopyJid")?.addEventListener("click", () => this._copyChatId(this._selectedChatJid));
+      hdr.querySelector("#btnCopyJid")?.addEventListener("click", () => this._copyChatId(this._selectedChatJid));
+      hdr.querySelector("#btnChatInfo")?.addEventListener("click", () => {
+        this._showInfoModal = true;
+        this._renderModal();
+      });
+      hdr.querySelector("#btnAiExclude")?.addEventListener("click", () =>
+        this._toggleAiExcluded(this._selectedChatJid, !chat.ai_excluded)
+      );
       hdr.querySelector("#btnPinChat").addEventListener("click", () =>
         this._togglePinChat(this._selectedChatJid, !chat.pinned)
       );
@@ -2019,6 +2097,56 @@
         `;
         host.querySelector("#lbBg").addEventListener("click", () => {
           this._lightboxSrc = "";
+          this._renderModal();
+        });
+        return;
+      }
+      if (this._showInfoModal && this._selectedChatJid) {
+        const chat =
+          this._chats.find((c) => c.chat_jid === this._selectedChatJid) ||
+          this._contacts.find((c) => c.chat_jid === this._selectedChatJid) || {
+            chat_jid: this._selectedChatJid,
+          };
+        const title = displayChatTitle(chat);
+        const typeLabel = chat.is_channel ? "Channel" : (chat.is_group ? "Group" : "Direct Chat");
+        const yaml = buildHaYamlSnippet(chat);
+        host.innerHTML = `
+          <div class="modal-bg" id="infoBg">
+            <div class="modal-card" style="max-width:460px">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <div style="font-weight:700;font-size:15px">${escapeHtml(title)}</div>
+                <span style="font-size:11px;color:var(--wa-muted)">${typeLabel}</span>
+              </div>
+              <div style="font-size:12px;color:var(--wa-muted)">Chat JID / ID</div>
+              <div style="display:flex;gap:8px;align-items:center">
+                <code style="flex:1;padding:7px 9px;background:var(--wa-input);border:1px solid var(--wa-border);border-radius:8px;font-size:12px;word-break:break-all">${escapeHtml(this._selectedChatJid)}</code>
+                <button class="btn primary" id="infoCopyId" type="button">📋 Copy ID</button>
+              </div>
+              <div style="font-size:12px;color:var(--wa-muted);margin-top:4px">Home Assistant YAML Snippet</div>
+              <pre style="margin:0;padding:10px;background:#0b141a;border:1px solid var(--wa-border);border-radius:8px;font-size:11px;overflow-x:auto;color:#e9edef">${escapeHtml(yaml)}</pre>
+              <div class="btn-row" style="justify-content:space-between;flex-wrap:wrap">
+                <button class="btn ghost" id="infoAiToggle" type="button">${chat.ai_excluded ? "✅ Allow in AI" : "🚫 Exclude from AI"}</button>
+                <div style="display:flex;gap:8px">
+                  <button class="btn primary" id="infoCopyYaml" type="button">📄 Copy YAML</button>
+                  <button class="btn ghost" id="infoClose" type="button">Close</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+        host.querySelector("#infoBg").addEventListener("click", (ev) => {
+          if (ev.target.id === "infoBg") {
+            this._showInfoModal = false;
+            this._renderModal();
+          }
+        });
+        host.querySelector("#infoCopyId").addEventListener("click", () => this._copyChatId(this._selectedChatJid));
+        host.querySelector("#infoCopyYaml").addEventListener("click", () => this._copyChatYaml(chat));
+        host.querySelector("#infoAiToggle").addEventListener("click", () =>
+          this._toggleAiExcluded(this._selectedChatJid, !chat.ai_excluded)
+        );
+        host.querySelector("#infoClose").addEventListener("click", () => {
+          this._showInfoModal = false;
           this._renderModal();
         });
         return;

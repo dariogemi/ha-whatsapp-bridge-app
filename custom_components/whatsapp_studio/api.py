@@ -211,6 +211,48 @@ class WhatsAppStudioClient:
             timeout_sec=15,
         )
 
+    async def async_set_chat_ai_excluded(self, chat_jid: str, excluded: bool) -> dict[str, Any]:
+        encoded = quote(chat_jid, safe="")
+        return await self._request(
+            "POST",
+            f"/api/chats/{encoded}/ai-exclude",
+            payload={"excluded": bool(excluded)},
+            timeout_sec=15,
+        )
+
+    async def async_get_recent_messages(
+        self,
+        *,
+        since_hours: float = 24,
+        unread_only: bool = False,
+        list_name: str = "",
+        exclude_archived: bool = True,
+        exclude_muted: bool = False,
+        exclude_ai_excluded: bool = True,
+        excluded_chats: list[str] | None = None,
+        query: str = "",
+        limit: int = 50,
+        include_own: bool = False,
+    ) -> dict[str, Any]:
+        params: dict[str, str] = {
+            "since_hours": str(since_hours),
+            "unread_only": "true" if unread_only else "false",
+            "exclude_archived": "true" if exclude_archived else "false",
+            "exclude_muted": "true" if exclude_muted else "false",
+            "exclude_ai_excluded": "true" if exclude_ai_excluded else "false",
+            "include_own": "true" if include_own else "false",
+            "limit": str(limit),
+        }
+        if str(list_name or "").strip():
+            params["list_name"] = str(list_name).strip()
+        if str(query or "").strip():
+            params["query"] = str(query).strip()
+        if excluded_chats:
+            cleaned = [str(c).strip() for c in excluded_chats if str(c).strip()]
+            if cleaned:
+                params["excluded_chats"] = ",".join(cleaned)
+        return await self._request("GET", "/api/messages/recent", params=params, timeout_sec=20)
+
     async def async_bulk_chats_action(
         self, chat_jids: list[str], action: str
     ) -> dict[str, Any]:

@@ -1274,3 +1274,122 @@ func TestSendMessageMimeTypeHintCompatibility(t *testing.T) {
 	}
 }
 
+func TestAIInboxRecentMessagesAndAIExclude(t *testing.T) {
+	storeDir := t.TempDir()
+	ms, err := OpenMetaStore(filepath.Join(storeDir, "bridge_meta.db"))
+	if err != nil {
+		t.Fatalf("OpenMetaStore failed: %v", err)
+	}
+	defer ms.Close()
+
+	now := time.Now().Unix()
+	activeJID := "120363010001@g.us"
+	archJID := "120363010002@g.us"
+	mutedJID := "120363010003@g.us"
+	exclJID := "120363010004@g.us"
+	lidJID := "777666555444@lid"
+	pnJID := "15550195555@s.whatsapp.net"
+
+	_ = ms.UpsertChatMeta(StoredChat{AccountID: "default", ChatJID: activeJID, Name: "Familia", IsGroup: true, LastTS: now, UnreadCount: 2})
+	_ = ms.UpsertChatMeta(StoredChat{AccountID: "default", ChatJID: archJID, Name: "Viejo", IsGroup: true, LastTS: now, Archived: true})
+	_ = ms.UpsertChatMeta(StoredChat{AccountID: "default", ChatJID: mutedJID, Name: "Ruido", IsGroup: true, LastTS: now, MuteEndTime: -1})
+	_ = ms.UpsertChatMeta(StoredChat{AccountID: "default", ChatJID: exclJID, Name: "Privado", IsGroup: true, LastTS: now})
+	_ = ms.SetChatAIExcluded("default", exclJID, true)
+
+	_ = ms.UpsertChatList(StoredChatList{AccountID: "default", ListID: "10", Name: "Trabajo", ListType: "CUSTOM", IsActive: true})
+	_ = ms.SetChatListMember("default", "10", activeJID, true)
+
+	// MergeChatJID preserves ai_excluded from @lid -> PN
+	_ = ms.SetChatAIExcluded("default", lidJID, true)
+	if err := ms.MergeChatJID("default", lidJID, pnJID); err != nil {
+		t.Fatalf("MergeChatJID failed: %v", err)
+	}
+	chatsCheck, _ := ms.ListChats("default", 20)
+	mergedExcluded := false
+	for _, c := range chatsCheck {
+		if c.ChatJID == pnJID && c.AIExcluded {
+			mergedExcluded = true
+		}
+	}
+	if !mergedExcluded {
+		t.Fatalf("expected MergeChatJID to preserve ai_excluded on %s", pnJID)
+	}
+
+	// Seed messages
+	_ = ms.UpsertChatMessage(StoredChatMessage{AccountID: "default", MessageID: "M_ACT_IN", ChatJID: activeJID, Sender: "15550191111", SenderName: "Ana", Body: "Traer pan", Timestamp: now - 60, FromMe: false})
+	_ = ms.UpsertChatMessage(StoredChatMessage{AccountID: "default", MessageID: "M_ACT_OUT", ChatJID: activeJID, Body: "Ok voy", Timestamp: now - 30, FromMe: true})
+	_ = ms.UpsertChatMessage(StoredChatMessage{AccountID: "default", MessageID: "M_ACT_OLD", ChatJID: activeJID, Sender: "15550191111", SenderName: "Ana", Body: "Mensaje viejo", Timestamp: now - 48*3600, FromMe: false})
+	_ = ms.UpsertChatMessage(StoredChatMessage{AccountID: "default", MessageID: "M_ARCH", ChatJID: archJID, Sender: "15550192222", Body: "Archivado", Timestamp: now - 50, FromMe: false})
+	_ = ms.UpsertChatMessage(StoredChatMessage{AccountID: "default", MessageID: "M_MUTE", ChatJID: mutedJID, Sender: "15550193333", Body: "Silenciado", Timestamp: now - 40, FromMe: false})
+	_ = ms.UpsertChatMessage(StoredChatMessage{AccountID: "default", MessageID: "M_EXCL", ChatJID: exclJID, Sender: "15550194444", Body: "Secreto", Timestamp: now - 20, FromMe: false})
+
+	cfg := defaultConfig()
+	mgr := NewBridgeManager(cfg, "", false, storeDir, ms)
+	defer mgr.Close()
+	mux := mgr.buildMux()
+
+	fetchRecent := func(qs string) []RecentMessageItem {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/messages/recent"+qs, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET /api/messages/recent%s failed %d: %s", qs, w.Code, w.Body.String())
+		}
+		var resp struct {
+			OK       bool                `json:"ok"`
+			Messages []RecentMessageItem `json:"messages"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("invalid json: %v", err)
+		}
+		return resp.Messages
+	}
+
+	// Default: excludes own, old (>24h), archived, ai_excluded; includes active + muted
+	defMsgs := fetchRecent("?since_hours=24")
+	if len(defMsgs) != 2 {
+		t.Fatalf("expected 2 messages by default (active + muted), got %d: %+v", len(defMsgs), defMsgs)
+	}
+
+	// exclude_muted=true -> only M_ACT_IN
+	noMute := fetchRecent("?since_hours=24&exclude_muted=true")
+	if len(noMute) != 1 || noMute[0].MessageID != "M_ACT_IN" {
+		t.Fatalf("expected only M_ACT_IN with exclude_muted=true, got %+v", noMute)
+	}
+
+	// list_name + unread_only + include_own
+	listMsgs := fetchRecent("?since_hours=24&list_name=trabajo&unread_only=true&include_own=true")
+	if len(listMsgs) != 2 || listMsgs[0].MessageID != "M_ACT_OUT" {
+		t.Fatalf("expected 2 Trabajo messages with own included, got %+v", listMsgs)
+	}
+
+	// query + exclude_archived=false
+	archMsgs := fetchRecent("?since_hours=24&exclude_archived=false&query=archivado")
+	if len(archMsgs) != 1 || archMsgs[0].MessageID != "M_ARCH" {
+		t.Fatalf("expected M_ARCH when exclude_archived=false, got %+v", archMsgs)
+	}
+
+	// excluded_chats CSV filter
+	csvExcl := fetchRecent("?since_hours=24&excluded_chats=" + activeJID)
+	if len(csvExcl) != 1 || csvExcl[0].MessageID != "M_MUTE" {
+		t.Fatalf("expected activeJID excluded via excluded_chats, got %+v", csvExcl)
+	}
+
+	// POST /api/chats/{jid}/ai-exclude + bulk ai_include
+	wExcl := httptest.NewRecorder()
+	mux.ServeHTTP(wExcl, httptest.NewRequest(http.MethodPost, "/api/chats/"+activeJID+"/ai-exclude", bytes.NewBufferString(`{"excluded":true}`)))
+	if wExcl.Code != http.StatusOK {
+		t.Fatalf("expected 200 on ai-exclude, got %d", wExcl.Code)
+	}
+	if got := fetchRecent("?since_hours=24&exclude_muted=true"); len(got) != 0 {
+		t.Fatalf("expected 0 after excluding activeJID, got %+v", got)
+	}
+	wBulk := httptest.NewRecorder()
+	mux.ServeHTTP(wBulk, httptest.NewRequest(http.MethodPost, "/api/chats/bulk", bytes.NewBufferString(`{"chat_jids":["`+activeJID+`"],"action":"ai_include"}`)))
+	if wBulk.Code != http.StatusOK {
+		t.Fatalf("expected 200 on bulk ai_include, got %d", wBulk.Code)
+	}
+	if got := fetchRecent("?since_hours=24&exclude_muted=true"); len(got) != 1 {
+		t.Fatalf("expected 1 after bulk ai_include, got %+v", got)
+	}
+}
+

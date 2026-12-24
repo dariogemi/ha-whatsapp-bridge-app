@@ -24,6 +24,12 @@ CONF_ASSIST_STT_ENTITY = "assist_stt_entity"
 CONF_ASSIST_TTS_ENTITY = "assist_tts_entity"
 CONF_ASSIST_REPLY_VOICE = "assist_reply_voice"
 
+CONF_AI_COMMAND_CHAT = "ai_command_chat"
+CONF_AI_EXCLUDE_ARCHIVED = "ai_exclude_archived"
+CONF_AI_EXCLUDE_MUTED = "ai_exclude_muted"
+CONF_AI_EXCLUDED_CHATS = "ai_excluded_chats"
+CONF_AI_ALLOWED_LISTS = "ai_allowed_lists"
+
 CONF_ADMIN_NUMBERS = "admin_numbers"
 CONF_ADMIN_ALERTS_ENABLED = "admin_alerts_enabled"
 CONF_ADMIN_COMMANDS_ENABLED = "admin_commands_enabled"
@@ -43,7 +49,7 @@ EVENT_REACTION_RECEIVED = "whatsapp_studio_reaction_received"
 EVENT_GROUPS_RECEIVED = "whatsapp_studio_groups_received"
 EVENT_CHATS_SYNCED = "whatsapp_studio_chats_synced"
 
-CARD_VERSION = "2.9.0"
+CARD_VERSION = "2.10.0"
 FRONTEND_STATIC_URL = "/whatsapp_studio_static"
 
 ISSUE_AUTH_FAILED = "auth_failed"

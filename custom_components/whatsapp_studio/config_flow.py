@@ -11,7 +11,7 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_NAME
 from homeassistant.core import callback
-from homeassistant.helpers import aiohttp_client
+from homeassistant.helpers import aiohttp_client, selector
 
 from .api import BridgeAuthError, BridgeConnectionError, WhatsAppStudioClient, normalize_urls
 from .assist_bridge import parse_allowed_numbers
@@ -24,6 +24,11 @@ from .const import (
     CONF_ADMIN_ALERTS_ENABLED,
     CONF_ADMIN_COMMANDS_ENABLED,
     CONF_ADMIN_NUMBERS,
+    CONF_AI_ALLOWED_LISTS,
+    CONF_AI_COMMAND_CHAT,
+    CONF_AI_EXCLUDED_CHATS,
+    CONF_AI_EXCLUDE_ARCHIVED,
+    CONF_AI_EXCLUDE_MUTED,
     CONF_API_KEY,
     CONF_ASSIST_AGENT_ID,
     CONF_ASSIST_ALLOWED_NUMBERS,
@@ -217,16 +222,64 @@ class WhatsAppStudioOptionsFlow(OptionsFlow):
     ) -> ConfigFlowResult:
         return self.async_show_menu(
             step_id="init",
-            menu_options=["add_target", "remove_target", "assist_settings", "admin_settings", "settings"],
+            menu_options=[
+                "add_target",
+                "remove_target",
+                "assist_settings",
+                "ai_scope_settings",
+                "admin_settings",
+                "settings",
+            ],
         )
+
+    async def _async_load_chat_and_list_options(
+        self,
+    ) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+        chat_opts: list[dict[str, str]] = []
+        list_opts: list[dict[str, str]] = []
+        coord = self.hass.data.get(DOMAIN, {}).get(self._config_entry.entry_id)
+        if coord is None or not hasattr(coord, "client"):
+            return chat_opts, list_opts
+        try:
+            res = await coord.client.async_get_chats(limit=500)
+            seen_jids: set[str] = set()
+            for ch in res.get("chats") or []:
+                jid = str(ch.get("chat_jid") or "").strip()
+                if not jid or jid in seen_jids:
+                    continue
+                seen_jids.add(jid)
+                name = str(ch.get("name") or "").strip() or jid.split("@")[0]
+                prefix = "📢 " if ch.get("is_channel") else ("👥 " if ch.get("is_group") else "")
+                chat_opts.append({"value": jid, "label": f"{prefix}{name} ({jid})"})
+            for lst in res.get("lists") or []:
+                lname = str(lst.get("name") or "").strip()
+                if lname:
+                    list_opts.append({"value": lname, "label": f"{lname} ({lst.get('count', 0)})"})
+        except Exception:
+            pass
+        return chat_opts, list_opts
 
     async def async_step_add_target(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
-            name = user_input["name"].strip()
-            destination = user_input["destination"].strip()
+            existing_chat = str(user_input.get("existing_chat") or "").strip()
+            destination = str(user_input.get("destination") or "").strip()
+            name = str(user_input.get("name") or "").strip()
+            target_type = str(user_input.get("target_type") or TARGET_TYPE_NUMBER)
+            if existing_chat and not destination:
+                destination = existing_chat
+                if existing_chat.endswith(("@g.us", "@newsletter")):
+                    target_type = TARGET_TYPE_GROUP_ID
+                else:
+                    target_type = TARGET_TYPE_NUMBER
+            if not name and existing_chat:
+                chat_opts, _ = await self._async_load_chat_and_list_options()
+                for opt in chat_opts:
+                    if opt["value"] == existing_chat:
+                        name = opt["label"].split(" (")[0].lstrip("👥📢 ").strip()
+                        break
             if not name or not destination:
                 errors["base"] = "invalid_target"
             else:
@@ -234,16 +287,26 @@ class WhatsAppStudioOptionsFlow(OptionsFlow):
                 targets.append(
                     {
                         "name": name,
-                        "type": user_input["target_type"],
+                        "type": target_type,
                         "destination": destination,
                     }
                 )
                 new_opts = {**self._config_entry.options, CONF_TARGETS: targets}
                 return self.async_create_entry(title="", data=new_opts)
 
-        schema = vol.Schema(
+        chat_opts, _ = await self._async_load_chat_and_list_options()
+        schema_fields: dict[Any, Any] = {}
+        if chat_opts:
+            schema_fields[vol.Optional("existing_chat", default="")] = selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=chat_opts,
+                    custom_value=True,
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                )
+            )
+        schema_fields.update(
             {
-                vol.Required("name"): str,
+                vol.Optional("name", default=""): str,
                 vol.Required("target_type", default=TARGET_TYPE_NUMBER): vol.In(
                     {
                         TARGET_TYPE_NUMBER: "Phone number",
@@ -251,10 +314,101 @@ class WhatsAppStudioOptionsFlow(OptionsFlow):
                         TARGET_TYPE_GROUP_ID: "Group / Channel ID",
                     }
                 ),
-                vol.Required("destination"): str,
+                vol.Optional("destination", default=""): str,
             }
         )
-        return self.async_show_form(step_id="add_target", data_schema=schema, errors=errors)
+        return self.async_show_form(
+            step_id="add_target", data_schema=vol.Schema(schema_fields), errors=errors
+        )
+
+    async def async_step_ai_scope_settings(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        opts = self._config_entry.options
+        if user_input is not None:
+            prev_excl = {
+                str(x).strip()
+                for x in (opts.get(CONF_AI_EXCLUDED_CHATS) or [])
+                if str(x).strip()
+            }
+            new_excl_list = [
+                str(x).strip()
+                for x in (user_input.get(CONF_AI_EXCLUDED_CHATS) or [])
+                if str(x).strip()
+            ]
+            new_excl = set(new_excl_list)
+            new_opts = {
+                **opts,
+                CONF_AI_COMMAND_CHAT: str(user_input.get(CONF_AI_COMMAND_CHAT) or "").strip(),
+                CONF_AI_EXCLUDE_ARCHIVED: bool(user_input.get(CONF_AI_EXCLUDE_ARCHIVED, True)),
+                CONF_AI_EXCLUDE_MUTED: bool(user_input.get(CONF_AI_EXCLUDE_MUTED, False)),
+                CONF_AI_EXCLUDED_CHATS: new_excl_list,
+                CONF_AI_ALLOWED_LISTS: [
+                    str(x).strip()
+                    for x in (user_input.get(CONF_AI_ALLOWED_LISTS) or [])
+                    if str(x).strip()
+                ],
+            }
+            coord = self.hass.data.get(DOMAIN, {}).get(self._config_entry.entry_id)
+            if coord is not None and hasattr(coord, "client"):
+                for jid in new_excl - prev_excl:
+                    try:
+                        await coord.client.async_set_chat_ai_excluded(jid, True)
+                    except Exception:
+                        pass
+                for jid in prev_excl - new_excl:
+                    try:
+                        await coord.client.async_set_chat_ai_excluded(jid, False)
+                    except Exception:
+                        pass
+            return self.async_create_entry(title="", data=new_opts)
+
+        chat_opts, list_opts = await self._async_load_chat_and_list_options()
+        schema = vol.Schema(
+            {
+                vol.Optional(
+                    CONF_AI_COMMAND_CHAT,
+                    default=str(opts.get(CONF_AI_COMMAND_CHAT, "")),
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=chat_opts,
+                        custom_value=True,
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
+                ),
+                vol.Required(
+                    CONF_AI_EXCLUDE_ARCHIVED,
+                    default=bool(opts.get(CONF_AI_EXCLUDE_ARCHIVED, True)),
+                ): bool,
+                vol.Required(
+                    CONF_AI_EXCLUDE_MUTED,
+                    default=bool(opts.get(CONF_AI_EXCLUDE_MUTED, False)),
+                ): bool,
+                vol.Optional(
+                    CONF_AI_EXCLUDED_CHATS,
+                    default=list(opts.get(CONF_AI_EXCLUDED_CHATS) or []),
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=chat_opts,
+                        multiple=True,
+                        custom_value=True,
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
+                ),
+                vol.Optional(
+                    CONF_AI_ALLOWED_LISTS,
+                    default=list(opts.get(CONF_AI_ALLOWED_LISTS) or []),
+                ): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=list_opts,
+                        multiple=True,
+                        custom_value=True,
+                        mode=selector.SelectSelectorMode.DROPDOWN,
+                    )
+                ),
+            }
+        )
+        return self.async_show_form(step_id="ai_scope_settings", data_schema=schema)
 
     async def async_step_remove_target(
         self, user_input: dict[str, Any] | None = None
