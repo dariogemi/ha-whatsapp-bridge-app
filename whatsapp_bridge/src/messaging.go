@@ -48,6 +48,7 @@ type sendMessageRequest struct {
 	MediaURL      string   `json:"media_url"`
 	MediaPath     string   `json:"media_path"`
 	MediaBase64   string   `json:"media_base64"`
+	MimeType      string   `json:"mime_type"`
 	Filename      string   `json:"filename"`
 	Mentions      []string `json:"mentions"`
 	ReplyTo       string   `json:"reply_to"`
@@ -594,6 +595,30 @@ func (m *BridgeManager) recordFailedSend() {
 	m.mu.Unlock()
 }
 
+func applyMimeTypeHint(mimeType, hint, filename string) (string, string) {
+	resolvedMime := strings.TrimSpace(mimeType)
+	if resolvedMime == "" {
+		resolvedMime = strings.TrimSpace(hint)
+	}
+	cleanName := strings.TrimSpace(filename)
+	if cleanName == "" || cleanName == "attachment" {
+		low := strings.ToLower(resolvedMime)
+		switch {
+		case strings.Contains(low, "png"):
+			cleanName = "attachment.png"
+		case strings.Contains(low, "jpeg"), strings.Contains(low, "jpg"):
+			cleanName = "attachment.jpg"
+		case strings.Contains(low, "ogg"):
+			cleanName = "attachment.ogg"
+		case strings.Contains(low, "mp4"):
+			cleanName = "attachment.mp4"
+		case strings.Contains(low, "pdf"):
+			cleanName = "attachment.pdf"
+		}
+	}
+	return resolvedMime, cleanName
+}
+
 func (m *BridgeManager) executeRichSend(ctx context.Context, req sendMessageRequest) (SendResult, error) {
 	if strings.TrimSpace(req.Message) == "" && strings.TrimSpace(req.MediaURL) == "" && strings.TrimSpace(req.MediaPath) == "" && strings.TrimSpace(req.MediaBase64) == "" {
 		return SendResult{}, fmt.Errorf("message, media_url, media_path, or media_base64 is required")
@@ -606,6 +631,7 @@ func (m *BridgeManager) executeRichSend(ctx context.Context, req sendMessageRequ
 	if err != nil {
 		return SendResult{}, err
 	}
+	mimeType, filename = applyMimeTypeHint(mimeType, req.MimeType, filename)
 	res := m.sendMediaBytes(ctx, jid, req.Message, filename, mimeType, mediaData, SendOptions{
 		Mentions:      req.Mentions,
 		ReplyToID:     req.ReplyTo,
@@ -651,6 +677,7 @@ func (m *BridgeManager) handleHASend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, code, map[string]interface{}{"ok": false, "details": err.Error()})
 		return
 	}
+	mimeType, filename = applyMimeTypeHint(mimeType, req.MimeType, filename)
 
 	res := m.sendMediaBytes(r.Context(), jid, req.Message, filename, mimeType, mediaBytes, SendOptions{
 		Mentions:      req.Mentions,

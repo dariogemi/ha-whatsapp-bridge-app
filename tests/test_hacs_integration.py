@@ -94,7 +94,7 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertTrue(data["config_flow"])
         self.assertEqual(data["requirements"], [])
         self.assertEqual(data["iot_class"], "local_push")
-        self.assertEqual(data["version"], "2.8.0")
+        self.assertEqual(data["version"], "2.9.0")
         self.assertIn("messaging_notifications.chat_apps", data.get("categories", []))
         self.assertEqual(data.get("dependencies"), ["frontend", "http", "websocket_api"])
 
@@ -184,6 +184,7 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
             "pair_phone",
             "transcribe_audio",
             "send_tts",
+            "announce",
         }
         self.assertEqual(set(services.keys()), expected)
         self.assertIn("expiration", services["send_message"]["fields"])
@@ -196,6 +197,7 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
             "camera_motion_poll.yaml",
             "daily_home_digest.yaml",
             "whatsapp_keyword_action.yaml",
+            "whatsapp_intercom_announce.yaml",
         ]
         for fname in expected_files:
             bp_path = BLUEPRINTS_DIR / fname
@@ -295,6 +297,7 @@ class TestClientAPIAndAssistBridge(unittest.TestCase):
             fake_coord.WhatsAppStudioCoordinator = type("WhatsAppStudioCoordinator", (), {})
             sys.modules["whatsapp_studio.coordinator"] = fake_coord
 
+        cls.speaker = _load_module("whatsapp_studio.speaker_bridge", COMP_DIR / "speaker_bridge.py")
         cls.services = _load_module("whatsapp_studio.services", COMP_DIR / "services.py")
         cls.device_trigger = _load_module("whatsapp_studio.device_trigger", COMP_DIR / "device_trigger.py")
 
@@ -948,6 +951,122 @@ class TestClientAPIAndAssistBridge(unittest.TestCase):
                         },
                     )
                 )
+
+    def test_speaker_announce_hybrid_google_alexa_and_ephemeral_audio(self) -> None:
+        from unittest.mock import patch
+
+        # 1. Text chunking strips markdown/emojis and splits cleanly <= 220 chars
+        self.assertEqual(self.speaker.chunk_announcement_text("🤖 **Cena** lista!"), ["Cena lista!"])
+        long_text = " ".join(["Esta es una frase larga de prueba."] * 14)
+        chunks = self.speaker.chunk_announcement_text(long_text, max_chars=220)
+        self.assertGreater(len(chunks), 1)
+        for ch in chunks:
+            self.assertLessEqual(len(ch), 220)
+
+        # 2. EphemeralAudioStore put/get, .mp3 suffix, TTL expiry, and max_bytes guard
+        now = [100.0]
+        store = self.speaker.EphemeralAudioStore(
+            ttl_seconds=60, max_items=4, max_bytes=16, clock=lambda: now[0]
+        )
+        tok = store.put(b"ID3DATA", "audio/mpeg")
+        self.assertEqual(store.get(tok), (b"ID3DATA", "audio/mpeg"))
+        self.assertEqual(store.get(f"{tok}.mp3"), (b"ID3DATA", "audio/mpeg"))
+        now[0] = 161.0
+        self.assertIsNone(store.get(tok))
+        with self.assertRaises(ValueError):
+            store.put(b"X" * 32, "audio/mpeg")
+
+        # 3. Hybrid TTS mode: available Google Nest + unavailable skipped + Alexa notify
+        calls = []
+
+        class _FakeStates:
+            def __init__(self, state_map):
+                self._map = state_map
+
+            def get(self, eid):
+                return self._map.get(eid)
+
+            def async_entity_ids(self, domain=None):
+                return [k for k in self._map if domain is None or k.startswith(f"{domain}.")]
+
+        class _FakeServices:
+            async def async_call(self, domain, service, service_data, **kwargs):
+                calls.append((domain, service, service_data, kwargs))
+
+        class _FakeClient:
+            def __init__(self):
+                self.media_calls = []
+
+            async def async_get_media_bytes(self, message_id, fmt=""):
+                self.media_calls.append((message_id, fmt))
+                return b"ID3MP3VOICE", "audio/mpeg"
+
+        fake_states = _FakeStates(
+            {
+                "media_player.sala": types.SimpleNamespace(state="off", attributes={"volume_level": 0.4}),
+                "media_player.google_salon": types.SimpleNamespace(state="unavailable", attributes={}),
+                "notify.sala_echo_dot_sala_announce": types.SimpleNamespace(state="unknown", attributes={}),
+                "tts.home_assistant_cloud": types.SimpleNamespace(state="unknown", attributes={}),
+                "stt.home_assistant_cloud": types.SimpleNamespace(state="unknown", attributes={}),
+            }
+        )
+        fake_hass = types.SimpleNamespace(
+            data={},
+            states=fake_states,
+            services=_FakeServices(),
+            config=types.SimpleNamespace(internal_url="http://127.0.0.1:8123", external_url=""),
+        )
+        fake_client = _FakeClient()
+        fake_entry = types.SimpleNamespace(options={}, data={})
+        fake_coord = types.SimpleNamespace(hass=fake_hass, client=fake_client, entry=fake_entry)
+
+        res_tts = asyncio.run(
+            self.speaker.async_announce_on_speakers(
+                fake_hass,
+                fake_coord,
+                message="Llego en 10 minutos",
+                media_players=["media_player.sala", "media_player.google_salon"],
+                notify_entities=["notify.sala_echo_dot_sala_announce"],
+                audio_mode="tts",
+                prefix="Aviso:",
+            )
+        )
+        self.assertTrue(res_tts["ok"])
+        self.assertEqual(res_tts["media_players_sent"], ["media_player.sala"])
+        self.assertEqual(res_tts["notify_sent"], ["notify.sala_echo_dot_sala_announce"])
+        self.assertEqual(res_tts["skipped"], ["media_player.google_salon"])
+        self.assertTrue(any(d == "tts" and s == "speak" for d, s, _, _ in calls))
+        self.assertTrue(any(d == "notify" and s == "send_message" for d, s, _, _ in calls))
+
+        # 4. original_voice mode: fetches MP3, streams signed HA URL to Cast, sends transcription to Alexa
+        calls.clear()
+
+        async def _fake_stt(*args, **kwargs):
+            return {"ok": True, "text": "Chicos bajen a comer"}
+
+        with patch.object(self.speaker, "async_transcribe_whatsapp_audio", side_effect=_fake_stt):
+            res_voice = asyncio.run(
+                self.speaker.async_announce_on_speakers(
+                    fake_hass,
+                    fake_coord,
+                    message_id="MSG_AUDIO_99",
+                    media_players=["media_player.sala"],
+                    notify_entities=["notify.sala_echo_dot_sala_announce"],
+                    audio_mode="original_voice",
+                    announce=True,
+                )
+            )
+        self.assertTrue(res_voice["ok"])
+        self.assertEqual(fake_client.media_calls[-1], ("MSG_AUDIO_99", "mp3"))
+        play_calls = [c for c in calls if c[0] == "media_player" and c[1] == "play_media"]
+        self.assertEqual(len(play_calls), 1)
+        media_url = play_calls[0][2]["media_content_id"]
+        self.assertTrue(media_url.startswith("http://127.0.0.1:8123/api/whatsapp_studio/audio/"))
+        self.assertTrue(media_url.endswith(".mp3"))
+        self.assertTrue(play_calls[0][2]["announce"])
+        notify_calls = [c for c in calls if c[0] == "notify" and c[1] == "send_message"]
+        self.assertEqual(len(notify_calls), 1)
+        self.assertEqual(notify_calls[0][2]["message"], "Chicos bajen a comer")
 
 
 if __name__ == "__main__":

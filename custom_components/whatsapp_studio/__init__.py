@@ -14,6 +14,7 @@ from homeassistant.helpers.typing import ConfigType
 from .const import CARD_VERSION, DOMAIN, FRONTEND_STATIC_URL, PLATFORMS
 from .coordinator import WhatsAppStudioCoordinator
 from .services import async_register_services
+from .speaker_bridge import async_register_audio_view
 from .websocket_api import async_register_websocket_api
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -42,6 +43,7 @@ async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
     await async_register_services(hass)
     async_register_websocket_api(hass)
     await _async_register_frontend(hass)
+    async_register_audio_view(hass)
     return True
 
 
@@ -50,6 +52,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await async_register_services(hass)
     async_register_websocket_api(hass)
     await _async_register_frontend(hass)
+    async_register_audio_view(hass)
     coordinator = WhatsAppStudioCoordinator(hass, entry)
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
 
@@ -62,7 +65,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         name=entry.title,
         manufacturer="WhatsApp Bridge Studio",
         model="Go whatsmeow Gateway",
-        sw_version=str(coordinator.status.get("version", "2.2.1")),
+        sw_version=str(coordinator.status.get("version", "2.9.0")),
         configuration_url=coordinator.client.http_base,
     )
 

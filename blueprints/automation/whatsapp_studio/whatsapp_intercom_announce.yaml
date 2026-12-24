@@ -1,0 +1,159 @@
+blueprint:
+  name: "WhatsApp Studio: Home Speaker Intercom (Google Nest & Alexa)"
+  description: >
+    Broadcasts authorized WhatsApp text messages or voice notes across Google Cast/Nest
+    speakers (via TTS or original MP3 voice through a short-lived signed proxy) and
+    Amazon Alexa Echo Dot notify entities (with automatic 220-character chunking).
+  domain: automation
+  input:
+    allowed_numbers:
+      name: Authorized Phone Numbers
+      description: International phone number(s) without +, comma-separated (e.g. 15550199999).
+      selector:
+        text:
+    chat_filter:
+      name: Optional Group Name or Chat JID Filter
+      description: Leave blank to accept from any chat, or enter a group name (e.g. Hogar) or JID.
+      default: ""
+      selector:
+        text:
+    trigger_prefix:
+      name: Text Command Prefix
+      description: Prefix required for text messages to trigger an announcement (voice notes are always accepted).
+      default: "!anunciar"
+      selector:
+        text:
+    allow_own_messages:
+      name: Allow Messages Sent From Linked Account
+      description: Enable if testing or triggering announcements from your own linked WhatsApp phone/panel.
+      default: true
+      selector:
+        boolean:
+    media_players:
+      name: Google Cast / Nest Media Players
+      default: []
+      selector:
+        entity:
+          domain: media_player
+          multiple: true
+    notify_entities:
+      name: Alexa / Notify Entities
+      default: []
+      selector:
+        entity:
+          domain: notify
+          multiple: true
+    tts_entity:
+      name: TTS Entity (Optional)
+      default: ""
+      selector:
+        entity:
+          domain: tts
+    stt_entity:
+      name: STT Entity (Optional)
+      default: ""
+      selector:
+        entity:
+          domain: stt
+    audio_mode:
+      name: Audio Playback Mode
+      default: "auto"
+      selector:
+        select:
+          options:
+            - auto
+            - tts
+            - original_voice
+            - intro_plus_voice
+    prefix:
+      name: Announcement Prefix (Optional)
+      default: "Mensaje de WhatsApp:"
+      selector:
+        text:
+    reaction_emoji:
+      name: Acknowledgment Emoji Reaction
+      default: "📢"
+      selector:
+        text:
+
+mode: queued
+
+variables:
+  allowed_raw: !input allowed_numbers
+  chat_filt: !input chat_filter
+  cmd_prefix: !input trigger_prefix
+  allow_own: !input allow_own_messages
+  target_players: !input media_players
+  target_notifiers: !input notify_entities
+  sel_tts: !input tts_entity
+  sel_stt: !input stt_entity
+  sel_mode: !input audio_mode
+  ann_prefix: !input prefix
+  ack_emoji: !input reaction_emoji
+
+trigger:
+  - trigger: event
+    event_type: whatsapp_studio_message_received
+  - trigger: event
+    event_type: whatsapp_studio_message_sent
+
+condition:
+  - condition: template
+    value_template: >
+      {% set d = trigger.event.data %}
+      {% set is_own = d.from_me | default(false) %}
+      {% if is_own and not allow_own %}
+        false
+      {% else %}
+        {% set sender = (d.sender | default('') | string) | replace('+', '') | replace(' ', '') | replace('-', '') %}
+        {% set allowed_list = allowed_raw.replace('+', '').replace(' ', '').replace('-', '').split(',') %}
+        {% set auth_ok = (is_own and allow_own) or (sender != '' and (allowed_list | select('in', sender) | list | count > 0)) %}
+        {% set cf = chat_filt | default('') | trim | lower %}
+        {% set chat_ok = (cf == '') or (cf == (d.from | default('') | lower)) or (cf == (d.chat_jid | default('') | lower)) or (cf == (d.chat_name | default('') | lower)) %}
+        {{ auth_ok and chat_ok }}
+      {% endif %}
+  - condition: template
+    value_template: >
+      {% set d = trigger.event.data %}
+      {% set body = d.body | default('') | trim %}
+      {% set fname = d.media_filename | default('') | lower %}
+      {% set mime = d.media_mimetype | default('') | lower %}
+      {% set msg_type = d.type | default('text') | lower %}
+      {% set is_bot_tts = fname.startswith('wa_studio_tts_') or fname.startswith('assist_tts_') %}
+      {% set is_user_audio = ((msg_type == 'audio') or mime.startswith('audio/')) and (d.message_id | default('') != '') and (not is_bot_tts) %}
+      {% set pref = cmd_prefix | default('') | trim | lower %}
+      {% set is_cmd_text = (pref != '') and (body | lower).startswith(pref) and ((body | length) > (pref | length)) %}
+      {{ is_user_audio or is_cmd_text }}
+
+action:
+  - action: whatsapp_studio.react
+    continue_on_error: true
+    data:
+      recipient: "{{ trigger.event.data.chat_jid | default(trigger.event.data.from) }}"
+      message_id: "{{ trigger.event.data.message_id }}"
+      emoji: "{{ ack_emoji }}"
+
+  - variables:
+      is_audio_msg: >
+        {% set d = trigger.event.data %}
+        {% set mime = d.media_mimetype | default('') | lower %}
+        {{ (d.type | default('') == 'audio') or mime.startswith('audio/') }}
+      spoken_body: >
+        {% set b = trigger.event.data.body | default('') | trim %}
+        {% set p = cmd_prefix | default('') | trim %}
+        {% if p != '' and (b | lower).startswith(p | lower) %}
+          {{ b[p | length:] | trim | regex_replace('^[:,-]+', '') | trim }}
+        {% else %}
+          {{ b }}
+        {% endif %}
+
+  - action: whatsapp_studio.announce
+    data:
+      message: "{{ '' if is_audio_msg else spoken_body }}"
+      message_id: "{{ trigger.event.data.message_id if is_audio_msg else '' }}"
+      media_players: "{{ target_players }}"
+      notify_entities: "{{ target_notifiers }}"
+      tts_entity: "{{ sel_tts }}"
+      stt_entity: "{{ sel_stt }}"
+      audio_mode: "{{ sel_mode }}"
+      prefix: "{{ ann_prefix }}"

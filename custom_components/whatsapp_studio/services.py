@@ -20,6 +20,7 @@ from .api import BridgeAPIError, WhatsAppStudioClient
 from .assist_bridge import async_send_tts_voice_note, async_transcribe_whatsapp_audio
 from .const import DOMAIN
 from .coordinator import WhatsAppStudioCoordinator
+from .speaker_bridge import async_announce_on_speakers
 
 ATTR_CONFIG_ENTRY_ID = "config_entry_id"
 _MAX_LOCAL_UPLOAD_BYTES = 15 * 1024 * 1024
@@ -213,6 +214,25 @@ SEND_TTS_SCHEMA = vol.Schema(
         vol.Optional("voice", default=""): cv.string,
         vol.Optional("reply_to", default=""): cv.string,
         vol.Optional("typing", default=True): cv.boolean,
+    }
+)
+
+ANNOUNCE_SCHEMA = vol.Schema(
+    {
+        vol.Optional("config_entry_id"): cv.string,
+        vol.Optional("message", default=""): cv.string,
+        vol.Optional("message_id", default=""): cv.string,
+        vol.Optional("media_players"): vol.All(cv.ensure_list, [cv.string]),
+        vol.Optional("notify_entities"): vol.All(cv.ensure_list, [cv.string]),
+        vol.Optional("tts_entity", default=""): cv.string,
+        vol.Optional("stt_entity", default=""): cv.string,
+        vol.Optional("audio_mode", default="auto"): vol.In(
+            ["auto", "tts", "original_voice", "intro_plus_voice"]
+        ),
+        vol.Optional("prefix", default=""): cv.string,
+        vol.Optional("language", default=""): cv.string,
+        vol.Optional("announce", default=True): cv.boolean,
+        vol.Optional("volume_level"): vol.All(vol.Coerce(float), vol.Range(min=0.0, max=1.0)),
     }
 )
 
@@ -553,6 +573,36 @@ async def _call_send_tts(
     return res
 
 
+async def _call_announce(
+    coord: WhatsAppStudioCoordinator, data: dict[str, Any]
+) -> dict[str, Any]:
+    res = await async_announce_on_speakers(
+        coord.hass,
+        coord,
+        message=str(data.get("message") or ""),
+        message_id=str(data.get("message_id") or ""),
+        media_players=data.get("media_players"),
+        notify_entities=data.get("notify_entities"),
+        tts_entity=str(data.get("tts_entity") or ""),
+        stt_entity=str(data.get("stt_entity") or ""),
+        audio_mode=str(data.get("audio_mode") or "auto"),
+        prefix=str(data.get("prefix") or ""),
+        language=str(data.get("language") or ""),
+        announce=bool(data.get("announce", True)),
+        volume_level=data.get("volume_level"),
+    )
+    targets_summary = ", ".join(
+        list(res.get("media_players_sent") or [])[:2]
+        + list(res.get("notify_sent") or [])[:2]
+    )
+    coord.record_last_event(
+        "speaker_announce",
+        chat=targets_summary,
+        content=str(res.get("text") or f"[{res.get('mode')}]")[:80],
+    )
+    return res
+
+
 def _client_forwarder(
     method_getter: Callable[[WhatsAppStudioClient], Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]]
 ) -> Callable[[WhatsAppStudioCoordinator, dict[str, Any]], Awaitable[dict[str, Any]]]:
@@ -589,6 +639,7 @@ async def async_register_services(hass: HomeAssistant) -> None:
         "pair_phone": (PAIR_PHONE_SCHEMA, _call_pair_phone),
         "transcribe_audio": (TRANSCRIBE_AUDIO_SCHEMA, _call_transcribe_audio),
         "send_tts": (SEND_TTS_SCHEMA, _call_send_tts),
+        "announce": (ANNOUNCE_SCHEMA, _call_announce),
     }
 
     for service_name, (schema, handler) in registry.items():
@@ -634,6 +685,13 @@ async def async_register_services(hass: HomeAssistant) -> None:
                 raise ServiceValidationError("Provide either message_id or media_path.")
             if _name == "send_tts" and not str(payload.get("message") or "").strip():
                 raise ServiceValidationError("Provide a non-empty message for TTS.")
+            if _name == "announce" and not (
+                str(payload.get("message") or "").strip()
+                or str(payload.get("message_id") or "").strip()
+            ):
+                raise ServiceValidationError(
+                    "Provide message text or message_id for speaker announcement."
+                )
 
             try:
                 result = await _handler(coord, payload)

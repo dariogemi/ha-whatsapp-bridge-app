@@ -1249,3 +1249,28 @@ func TestBroadcastAndGroupPictureBase64(t *testing.T) {
 		t.Fatalf("expected 502 (disconnected) after valid media_base64 group picture, got %d: %s", wPicOK.Code, wPicOK.Body.String())
 	}
 }
+
+func TestSendMessageMimeTypeHintCompatibility(t *testing.T) {
+	var req sendMessageRequest
+	raw := `{"recipient":"15550199999","media_base64":"/9j/4AAQ","mime_type":"image/jpeg"}`
+	if err := json.Unmarshal([]byte(raw), &req); err != nil {
+		t.Fatalf("failed unmarshaling sendMessageRequest with mime_type: %v", err)
+	}
+	if req.MimeType != "image/jpeg" {
+		t.Fatalf("expected mime_type=image/jpeg, got %q", req.MimeType)
+	}
+
+	gotMime, gotName := applyMimeTypeHint("", req.MimeType, "attachment")
+	if gotMime != "image/jpeg" || gotName != "attachment.jpg" {
+		t.Fatalf("expected (image/jpeg, attachment.jpg), got (%q, %q)", gotMime, gotName)
+	}
+	gotMime2, gotName2 := applyMimeTypeHint("image/png", "image/jpeg", "custom.png")
+	if gotMime2 != "image/png" || gotName2 != "custom.png" {
+		t.Fatalf("expected explicit mime/filename preserved, got (%q, %q)", gotMime2, gotName2)
+	}
+	_, gotPdf := applyMimeTypeHint("", "application/pdf", "")
+	if gotPdf != "attachment.pdf" {
+		t.Fatalf("expected attachment.pdf, got %q", gotPdf)
+	}
+}
+

@@ -565,3 +565,86 @@ send_tts:
       default: true
       selector:
         boolean:
+
+announce:
+  name: Announce on Home Speakers (Google Nest / Cast & Alexa)
+  description: >
+    Broadcast a WhatsApp text message or voice note across Google Cast/Nest media players
+    (TTS or original MP3 voice via a short-lived signed HA proxy) and Amazon Alexa notify
+    entities (with automatic 220-character chunking).
+  fields:
+    config_entry_id:
+      name: Bridge Instance
+      selector:
+        config_entry:
+          integration: whatsapp_studio
+    message:
+      name: Message Text
+      description: Clean text to speak or announce. Optional if message_id is provided.
+      selector:
+        text:
+          multiline: true
+    message_id:
+      name: WhatsApp Audio Message ID
+      description: Optional ID of a WhatsApp voice note to stream natively on Cast/Nest or transcribe for Alexa.
+      selector:
+        text:
+    media_players:
+      name: Google Cast / Nest / Sonos Media Players
+      description: Speakers supporting media_player.play_media and tts.speak.
+      selector:
+        entity:
+          domain: media_player
+          multiple: true
+    notify_entities:
+      name: Alexa / Notify Entities
+      description: Alexa notify entities (e.g. notify.*_announce or notify.*_speak). Long texts are chunked automatically.
+      selector:
+        entity:
+          domain: notify
+          multiple: true
+    tts_entity:
+      name: TTS Entity (Optional)
+      description: Used for TTS announcements and intro_plus_voice mode.
+      selector:
+        entity:
+          domain: tts
+    stt_entity:
+      name: STT Entity (Optional)
+      description: Used to auto-transcribe voice notes when Alexa/notify targets need text.
+      selector:
+        entity:
+          domain: stt
+    audio_mode:
+      name: Audio Playback Mode
+      default: auto
+      selector:
+        select:
+          options:
+            - auto
+            - tts
+            - original_voice
+            - intro_plus_voice
+    prefix:
+      name: Announcement Prefix (Optional)
+      description: Short intro phrase prepended to TTS/Alexa announcements or spoken before original_voice.
+      example: "Mensaje de WhatsApp:"
+      selector:
+        text:
+    language:
+      name: Language (Optional)
+      selector:
+        text:
+    announce:
+      name: Use Announce Flag on Cast Speakers
+      default: true
+      selector:
+        boolean:
+    volume_level:
+      name: Temporary Volume (0.0 – 1.0)
+      description: Optional volume override for media players during the announcement (restored automatically afterwards).
+      selector:
+        number:
+          min: 0
+          max: 1
+          step: 0.05
