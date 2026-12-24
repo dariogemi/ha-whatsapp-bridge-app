@@ -322,10 +322,11 @@ func (m *BridgeManager) handleGroupPicture(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var req struct {
-		Group     string `json:"group"`
-		GroupID   string `json:"group_id"`
-		MediaURL  string `json:"media_url"`
-		MediaPath string `json:"media_path"`
+		Group       string `json:"group"`
+		GroupID     string `json:"group_id"`
+		MediaURL    string `json:"media_url"`
+		MediaPath   string `json:"media_path"`
+		MediaBase64 string `json:"media_base64"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "Invalid JSON"})
@@ -342,7 +343,14 @@ func (m *BridgeManager) handleGroupPicture(w http.ResponseWriter, r *http.Reques
 	}
 
 	var imgBytes []byte
-	if strings.TrimSpace(req.MediaURL) != "" {
+	if strings.TrimSpace(req.MediaBase64) != "" {
+		data, _, derr := decodeBase64Media(req.MediaBase64, maxGroupPictureBytes)
+		if derr != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": derr.Error()})
+			return
+		}
+		imgBytes = data
+	} else if strings.TrimSpace(req.MediaURL) != "" {
 		data, _, _, derr := downloadMediaFromURL(req.MediaURL, maxGroupPictureBytes)
 		if derr != nil {
 			writeJSON(w, http.StatusBadGateway, map[string]interface{}{"ok": false, "details": derr.Error()})

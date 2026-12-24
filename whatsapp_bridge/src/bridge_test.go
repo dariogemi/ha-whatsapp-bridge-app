@@ -1197,3 +1197,55 @@ func TestListMembersEnsureChatsLIDMergeAndArchivedVisibility(t *testing.T) {
 		t.Fatalf("expected all 10 Trabajo members (including merged PN %s) returned, got %d", pnJID, workMembers)
 	}
 }
+
+func TestBroadcastAndGroupPictureBase64(t *testing.T) {
+	storeDir := t.TempDir()
+	ms, err := OpenMetaStore(filepath.Join(storeDir, "bridge_meta.db"))
+	if err != nil {
+		t.Fatalf("OpenMetaStore failed: %v", err)
+	}
+	defer ms.Close()
+
+	cfg := defaultConfig()
+	mgr := NewBridgeManager(cfg, "", false, storeDir, ms)
+	defer mgr.Close()
+	mux := mgr.buildMux()
+
+	// 1. decodeBase64Media handles data:image/jpeg;base64,...
+	rawImg, mimeType, err := decodeBase64Media("data:image/jpeg;base64,/9j/4AAQ", 1024*1024)
+	if err != nil || len(rawImg) == 0 || mimeType != "image/jpeg" {
+		t.Fatalf("decodeBase64Media jpeg failed: len=%d mime=%s err=%v", len(rawImg), mimeType, err)
+	}
+
+	// 2. /api/broadcast accepts media_base64 (sync job completes with disconnected error, not 400 missing media)
+	wOK := httptest.NewRecorder()
+	bodyOK := `{"targets":["15550199999"],"media_base64":"data:image/jpeg;base64,/9j/4AAQ","filename":"sala.jpg","sync":true}`
+	mux.ServeHTTP(wOK, httptest.NewRequest(http.MethodPost, "/api/broadcast", bytes.NewBufferString(bodyOK)))
+	if wOK.Code != http.StatusOK {
+		t.Fatalf("expected 200 accepting media_base64 on /api/broadcast, got %d: %s", wOK.Code, wOK.Body.String())
+	}
+
+	// 3. /api/broadcast rejects invalid media_base64 with HTTP 400
+	wBad := httptest.NewRecorder()
+	bodyBad := `{"targets":["15550199999"],"media_base64":"!!!not-base64!!!"}`
+	mux.ServeHTTP(wBad, httptest.NewRequest(http.MethodPost, "/api/broadcast", bytes.NewBufferString(bodyBad)))
+	if wBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on invalid media_base64 broadcast, got %d: %s", wBad.Code, wBad.Body.String())
+	}
+
+	// 4. /api/group/picture rejects invalid media_base64 with HTTP 400
+	wPicBad := httptest.NewRecorder()
+	bodyPicBad := `{"group_id":"120363012345678901@g.us","media_base64":"!!!not-base64!!!"}`
+	mux.ServeHTTP(wPicBad, httptest.NewRequest(http.MethodPost, "/api/group/picture", bytes.NewBufferString(bodyPicBad)))
+	if wPicBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on invalid media_base64 group picture, got %d: %s", wPicBad.Code, wPicBad.Body.String())
+	}
+
+	// 5. /api/group/picture decodes valid media_base64 and reaches WhatsApp connection check (502)
+	wPicOK := httptest.NewRecorder()
+	bodyPicOK := `{"group_id":"120363012345678901@g.us","media_base64":"data:image/jpeg;base64,/9j/4AAQ"}`
+	mux.ServeHTTP(wPicOK, httptest.NewRequest(http.MethodPost, "/api/group/picture", bytes.NewBufferString(bodyPicOK)))
+	if wPicOK.Code != http.StatusBadGateway {
+		t.Fatalf("expected 502 (disconnected) after valid media_base64 group picture, got %d: %s", wPicOK.Code, wPicOK.Body.String())
+	}
+}

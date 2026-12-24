@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.8.0 — Direct Camera Snapshots (`camera_entity_id`), HA-Core Local `media_path` Upload & Base64 Broadcast/Group Picture
+- **Native `camera_entity_id` Support (`services.py`, `services.yaml`):** Added `camera_entity_id` to `whatsapp_studio.send_message`, `send_broadcast`, and `set_group_picture`. Captures live snapshots directly in memory via `camera.async_get_image` and uploads them over HTTP as `media_base64` — eliminating `/config/www`, `/local/` 404 errors, and container mount mismatches. Missing camera IDs return a clear error listing available `camera.*` entities.
+- **Automatic HA-Core Local `media_path` Upload (`services.py`):** When `media_path` points to an allowlisted file readable by Home Assistant Core (e.g., `/media`, `/share`, `/config/www`, or `allowlist_external_dirs`), the integration reads it safely and uploads it via `media_base64` so the add-on container does not need matching mounts. Blocks `..` traversal and protected files (`.db`, `options.json`, `config.json`, `secrets.yaml`).
+- **Base64 Media on Broadcast & Group Picture (`queue.go`, `groups.go`, `openapi.go`):** Added `media_base64` support to `POST /api/broadcast` and `POST /api/group/picture`.
+- **Upgraded Camera Motion Blueprint (`camera_motion_poll.yaml`):** Replaced the 2-step `camera.snapshot` + `/local/` URL workflow with a single `whatsapp_studio.send_message` call using `camera_entity_id` (keeping `ha_base_url` as an optional deprecated input for backward compatibility).
+
 ## 2.7.1 — STT `AudioSampleRates.SAMPLERATE_16000` Fix & TTS Stream Fallback
 - **STT Enum Compatibility Fix (`assist_bridge.py`):** Fixed `AudioSampleRates.RATE_16000` → `SAMPLERATE_16000` (with safe `getattr` lookups for `BITRATE_16` and `CHANNEL_MONO`), fixing `whatsapp_studio.transcribe_audio` against Home Assistant's `stt` enum.
 - **TTS Stream Fallback (`assist_bridge.py`):** Adds fallback from `tts.async_get_media_source_audio` to `tts.async_create_stream` for forward compatibility with newer Home Assistant Core releases.

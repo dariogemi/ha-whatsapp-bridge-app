@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+import base64
+import mimetypes
+import os
 import re
 from typing import Any
 
@@ -19,6 +22,9 @@ from .const import DOMAIN
 from .coordinator import WhatsAppStudioCoordinator
 
 ATTR_CONFIG_ENTRY_ID = "config_entry_id"
+_MAX_LOCAL_UPLOAD_BYTES = 15 * 1024 * 1024
+_BLOCKED_BASENAMES = {"options.json", "config.json", "secrets.yaml"}
+_SAFE_LOCAL_PREFIXES = ("/media", "/share", "/config/www")
 
 
 def parse_recipient_targets(raw: str | list[str] | None) -> list[str]:
@@ -57,6 +63,7 @@ SEND_MESSAGE_SCHEMA = vol.Schema(
         vol.Optional("message", default=""): cv.string,
         vol.Optional("media_url", default=""): cv.string,
         vol.Optional("media_path", default=""): cv.string,
+        vol.Optional("camera_entity_id", default=""): cv.string,
         vol.Optional("filename", default=""): cv.string,
         vol.Optional("mentions"): vol.All(cv.ensure_list, [cv.string]),
         vol.Optional("reply_to"): cv.string,
@@ -118,6 +125,7 @@ SEND_BROADCAST_SCHEMA = vol.Schema(
         vol.Optional("message", default=""): cv.string,
         vol.Optional("media_url", default=""): cv.string,
         vol.Optional("media_path", default=""): cv.string,
+        vol.Optional("camera_entity_id", default=""): cv.string,
         vol.Optional("filename", default=""): cv.string,
         vol.Optional("mentions"): vol.All(cv.ensure_list, [cv.string]),
         vol.Optional("gif_playback", default=False): cv.boolean,
@@ -175,6 +183,7 @@ SET_GROUP_PICTURE_SCHEMA = vol.Schema(
         **GROUP_ONLY_FIELDS,
         vol.Optional("media_url"): cv.string,
         vol.Optional("media_path"): cv.string,
+        vol.Optional("camera_entity_id", default=""): cv.string,
     }
 )
 
@@ -223,10 +232,150 @@ def _resolve_coordinator(hass: HomeAssistant, entry_id: str | None) -> WhatsAppS
     return next(iter(entries.values()))
 
 
+def _read_local_file_capped(path: str, max_bytes: int) -> bytes:
+    with open(path, "rb") as fh:
+        data = fh.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise ValueError(f"Local media file exceeds {max_bytes // (1024 * 1024)}MB limit")
+    return data
+
+
+async def _async_capture_camera_media(
+    hass: HomeAssistant, camera_entity_id: str, filename: str = ""
+) -> dict[str, str]:
+    entity_id = str(camera_entity_id or "").strip()
+    if not entity_id.startswith("camera."):
+        raise ServiceValidationError("camera_entity_id must be a camera.* entity")
+
+    states = getattr(hass, "states", None)
+    if states is not None and states.get(entity_id) is None:
+        avail: list[str] = []
+        if hasattr(states, "async_entity_ids"):
+            avail = list(states.async_entity_ids("camera"))[:12]
+        hint = f" Available cameras: {', '.join(avail)}" if avail else ""
+        raise ServiceValidationError(f"Camera entity '{entity_id}' not found.{hint}")
+
+    from homeassistant.components import camera as ha_camera
+
+    image = await ha_camera.async_get_image(hass, entity_id, timeout=15)
+    content = bytes(getattr(image, "content", b"") or b"")
+    if not content:
+        raise HomeAssistantError(f"Camera '{entity_id}' returned an empty snapshot")
+    if len(content) > _MAX_LOCAL_UPLOAD_BYTES:
+        raise ServiceValidationError(
+            f"Camera snapshot exceeds {_MAX_LOCAL_UPLOAD_BYTES // (1024 * 1024)}MB limit"
+        )
+    content_type = (
+        str(getattr(image, "content_type", "") or "image/jpeg").split(";")[0].strip()
+        or "image/jpeg"
+    )
+    low_ct = content_type.lower()
+    if "png" in low_ct:
+        ext = ".png"
+    elif "webp" in low_ct:
+        ext = ".webp"
+    else:
+        ext = ".jpg"
+    clean_name = str(filename or "").strip() or f"{entity_id.replace('.', '_')}_snapshot{ext}"
+    b64 = base64.b64encode(content).decode("ascii")
+    return {
+        "media_base64": f"data:{content_type};base64,{b64}",
+        "filename": clean_name,
+    }
+
+
+def _has_safe_local_prefix(path: str) -> bool:
+    norm = path.replace("\\", "/").lower()
+    for prefix in _SAFE_LOCAL_PREFIXES:
+        if norm == prefix or norm.startswith(prefix + "/"):
+            return True
+    return False
+
+
+async def _async_resolve_local_media_path(
+    hass: HomeAssistant, raw_path: str, filename: str = ""
+) -> dict[str, str] | None:
+    cleaned = str(raw_path or "").strip()
+    if not cleaned:
+        return None
+    slashed = cleaned.replace("\\", "/")
+    if any(seg == ".." for seg in slashed.split("/")):
+        raise ServiceValidationError("media_path must not contain parent traversal ('..')")
+
+    base_lower = os.path.basename(slashed).lower()
+    if (
+        base_lower in _BLOCKED_BASENAMES
+        or base_lower.endswith(".db")
+        or "whatsapp.db" in base_lower
+        or "bridge_meta.db" in base_lower
+    ):
+        raise ServiceValidationError(f"Access to protected file '{base_lower}' is denied")
+
+    resolved = os.path.realpath(cleaned)
+    if not os.path.isfile(resolved):
+        return None
+
+    config_obj = getattr(hass, "config", None)
+    allowed_by_ha = bool(
+        config_obj is not None
+        and hasattr(config_obj, "is_allowed_path")
+        and config_obj.is_allowed_path(resolved)
+    )
+    if not (allowed_by_ha or _has_safe_local_prefix(resolved) or _has_safe_local_prefix(slashed)):
+        raise ServiceValidationError(
+            f"Local media_path '{raw_path}' is not in an allowlisted Home Assistant directory"
+        )
+
+    try:
+        if hasattr(hass, "async_add_executor_job"):
+            raw = await hass.async_add_executor_job(
+                _read_local_file_capped, resolved, _MAX_LOCAL_UPLOAD_BYTES
+            )
+        else:
+            raw = _read_local_file_capped(resolved, _MAX_LOCAL_UPLOAD_BYTES)
+    except ValueError as err:
+        raise ServiceValidationError(str(err)) from err
+
+    mime = mimetypes.guess_type(resolved)[0] or "application/octet-stream"
+    clean_name = str(filename or "").strip() or os.path.basename(resolved)
+    b64 = base64.b64encode(raw).decode("ascii")
+    return {
+        "media_base64": f"data:{mime};base64,{b64}",
+        "filename": clean_name,
+    }
+
+
+async def _async_prepare_media_payload(
+    hass: HomeAssistant, payload: dict[str, Any]
+) -> dict[str, Any]:
+    out = dict(payload)
+    camera_entity_id = str(out.pop("camera_entity_id", "") or "").strip()
+    if camera_entity_id:
+        media = await _async_capture_camera_media(
+            hass, camera_entity_id, str(out.get("filename") or "")
+        )
+        out["media_base64"] = media["media_base64"]
+        out["filename"] = media["filename"]
+        out["media_url"] = ""
+        out["media_path"] = ""
+        return out
+
+    raw_path = str(out.get("media_path") or "").strip()
+    if raw_path and not str(out.get("media_base64") or "").strip():
+        media = await _async_resolve_local_media_path(
+            hass, raw_path, str(out.get("filename") or "")
+        )
+        if media is not None:
+            out["media_base64"] = media["media_base64"]
+            out["filename"] = media["filename"]
+            out.pop("media_path", None)
+    return out
+
+
 async def _call_send_message(
     coord: WhatsAppStudioCoordinator, data: dict[str, Any]
 ) -> dict[str, Any]:
-    payload = dict(data)
+    payload = await _async_prepare_media_payload(coord.hass, data)
     has_group = bool(str(payload.get("group") or "").strip() or str(payload.get("group_id") or "").strip())
     targets: list[str] = []
     if not has_group:
@@ -241,6 +390,7 @@ async def _call_send_message(
             "message": payload.get("message", ""),
             "media_url": payload.get("media_url", ""),
             "media_path": payload.get("media_path", ""),
+            "media_base64": payload.get("media_base64", ""),
             "filename": payload.get("filename", ""),
             "gif_playback": bool(payload.get("gif_playback", False)),
             "view_once": bool(payload.get("view_once", False)),
@@ -278,6 +428,20 @@ async def _call_send_message(
         content=str(payload.get("message") or "[media]"),
     )
     return res
+
+
+async def _call_send_broadcast(
+    coord: WhatsAppStudioCoordinator, data: dict[str, Any]
+) -> dict[str, Any]:
+    payload = await _async_prepare_media_payload(coord.hass, data)
+    return await coord.client.async_send_broadcast(payload)
+
+
+async def _call_set_group_picture(
+    coord: WhatsAppStudioCoordinator, data: dict[str, Any]
+) -> dict[str, Any]:
+    payload = await _async_prepare_media_payload(coord.hass, data)
+    return await coord.client.async_set_group_picture(payload)
 
 
 async def _call_get_groups(
@@ -415,13 +579,13 @@ async def async_register_services(hass: HomeAssistant) -> None:
         "send_event": (SEND_EVENT_SCHEMA, _client_forwarder(lambda c: c.async_send_event)),
         "send_location": (SEND_LOCATION_SCHEMA, _client_forwarder(lambda c: c.async_send_location)),
         "send_contact": (SEND_CONTACT_SCHEMA, _client_forwarder(lambda c: c.async_send_contact)),
-        "send_broadcast": (SEND_BROADCAST_SCHEMA, _client_forwarder(lambda c: c.async_send_broadcast)),
+        "send_broadcast": (SEND_BROADCAST_SCHEMA, _call_send_broadcast),
         "react": (REACT_SCHEMA, _client_forwarder(lambda c: c.async_react)),
         "edit_message": (EDIT_SCHEMA, _client_forwarder(lambda c: c.async_edit_message)),
         "revoke_message": (REVOKE_SCHEMA, _client_forwarder(lambda c: c.async_revoke_message)),
         "get_groups": (GET_GROUPS_SCHEMA, _call_get_groups),
         "set_group_subject": (SET_GROUP_SUBJECT_SCHEMA, _client_forwarder(lambda c: c.async_set_group_subject)),
-        "set_group_picture": (SET_GROUP_PICTURE_SCHEMA, _client_forwarder(lambda c: c.async_set_group_picture)),
+        "set_group_picture": (SET_GROUP_PICTURE_SCHEMA, _call_set_group_picture),
         "pair_phone": (PAIR_PHONE_SCHEMA, _call_pair_phone),
         "transcribe_audio": (TRANSCRIBE_AUDIO_SCHEMA, _call_transcribe_audio),
         "send_tts": (SEND_TTS_SCHEMA, _call_send_tts),
@@ -438,13 +602,31 @@ async def async_register_services(hass: HomeAssistant) -> None:
             coord = _resolve_coordinator(hass, entry_id)
 
             if _name == "send_message" and not (
-                payload.get("message") or payload.get("media_url") or payload.get("media_path")
+                payload.get("message")
+                or payload.get("media_url")
+                or payload.get("media_path")
+                or payload.get("camera_entity_id")
             ):
-                raise ServiceValidationError("Provide at least one of message, media_url, or media_path.")
+                raise ServiceValidationError(
+                    "Provide at least one of message, media_url, media_path, or camera_entity_id."
+                )
+            if _name == "send_broadcast" and not (
+                payload.get("message")
+                or payload.get("media_url")
+                or payload.get("media_path")
+                or payload.get("camera_entity_id")
+            ):
+                raise ServiceValidationError(
+                    "Provide at least one of message, media_url, media_path, or camera_entity_id."
+                )
             if _name == "set_group_picture" and not (
-                payload.get("media_url") or payload.get("media_path")
+                payload.get("media_url")
+                or payload.get("media_path")
+                or payload.get("camera_entity_id")
             ):
-                raise ServiceValidationError("Provide either media_url or media_path.")
+                raise ServiceValidationError(
+                    "Provide media_url, media_path, or camera_entity_id."
+                )
             if _name == "transcribe_audio" and not (
                 str(payload.get("message_id") or "").strip()
                 or str(payload.get("media_path") or "").strip()

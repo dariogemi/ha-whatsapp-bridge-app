@@ -311,6 +311,7 @@ func (m *BridgeManager) handleBroadcast(w http.ResponseWriter, r *http.Request) 
 		Message       string   `json:"message"`
 		MediaURL      string   `json:"media_url"`
 		MediaPath     string   `json:"media_path"`
+		MediaBase64   string   `json:"media_base64"`
 		Filename      string   `json:"filename"`
 		Mentions      []string `json:"mentions"`
 		GifPlayback   bool     `json:"gif_playback"`
@@ -335,14 +336,18 @@ func (m *BridgeManager) handleBroadcast(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "targets list must not be empty"})
 		return
 	}
-	if strings.TrimSpace(req.Message) == "" && strings.TrimSpace(req.MediaURL) == "" && strings.TrimSpace(req.MediaPath) == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "message, media_url, or media_path is required"})
+	if strings.TrimSpace(req.Message) == "" && strings.TrimSpace(req.MediaURL) == "" && strings.TrimSpace(req.MediaPath) == "" && strings.TrimSpace(req.MediaBase64) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "message, media_url, media_path, or media_base64 is required"})
 		return
 	}
 
-	mediaData, mimeType, filename, err := m.loadOutboundMedia(req.MediaURL, req.MediaPath, req.Filename)
+	mediaData, mimeType, filename, err := m.loadOutboundMediaWithBase64(req.MediaURL, req.MediaPath, req.MediaBase64, req.Filename)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]interface{}{"ok": false, "details": err.Error()})
+		code := http.StatusBadGateway
+		if strings.Contains(err.Error(), "media_base64") || strings.Contains(err.Error(), "Invalid media_url") || strings.Contains(err.Error(), "allowed directories") || strings.Contains(err.Error(), "limit") {
+			code = http.StatusBadRequest
+		}
+		writeJSON(w, code, map[string]interface{}{"ok": false, "details": err.Error()})
 		return
 	}
 

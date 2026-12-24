@@ -22,7 +22,8 @@ blueprint:
       selector:
         text:
     ha_base_url:
-      name: Home Assistant Local URL
+      name: Home Assistant Local URL (deprecated, unused in v2.8.0+)
+      description: Kept only for backward compatibility with existing automations; snapshots are now uploaded directly via camera_entity_id.
       default: "http://homeassistant:8123"
       selector:
         text:
@@ -96,17 +97,11 @@ trigger:
     to: "on"
 
 action:
-  - action: camera.snapshot
-    target:
-      entity_id: "{{ cam_ent }}"
-    data:
-      filename: "/config/www/snapshots/wa_blueprint_latest.jpg"
-
   - action: whatsapp_studio.send_message
     data:
       recipient: "{{ target_rcpt }}"
       message: "Camera alert triggered on {{ state_attr(cam_ent, 'friendly_name') | default(cam_ent) }}."
-      media_url: "{{ base_url | regex_replace('/+$', '') }}/local/snapshots/wa_blueprint_latest.jpg"
+      camera_entity_id: "{{ cam_ent }}"
       filename: "snapshot.jpg"
 
   - action: whatsapp_studio.send_poll

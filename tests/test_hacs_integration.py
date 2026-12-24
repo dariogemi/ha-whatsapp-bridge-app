@@ -94,7 +94,7 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertTrue(data["config_flow"])
         self.assertEqual(data["requirements"], [])
         self.assertEqual(data["iot_class"], "local_push")
-        self.assertEqual(data["version"], "2.7.1")
+        self.assertEqual(data["version"], "2.8.0")
         self.assertIn("messaging_notifications.chat_apps", data.get("categories", []))
         self.assertEqual(data.get("dependencies"), ["frontend", "http", "websocket_api"])
 
@@ -780,6 +780,174 @@ class TestClientAPIAndAssistBridge(unittest.TestCase):
         self.assertTrue(stt_res["ok"], stt_res)
         self.assertEqual(stt_res["text"], "hola casa")
         self.assertEqual(stt_res["language"], "es-ES")
+
+    def test_camera_entity_and_local_media_path_upload(self) -> None:
+        import base64
+        import tempfile
+        from unittest.mock import patch
+
+        class _FakeStates:
+            def __init__(self, mapping):
+                self._mapping = mapping
+
+            def get(self, entity_id):
+                return self._mapping.get(entity_id)
+
+            def async_entity_ids(self, domain=None):
+                if domain is None:
+                    return list(self._mapping.keys())
+                return [k for k in self._mapping if k.startswith(f"{domain}.")]
+
+        class _FakeCameraMod:
+            @staticmethod
+            async def async_get_image(hass, entity_id, timeout=15):
+                return types.SimpleNamespace(
+                    content=b"\xff\xd8\xff\xe0FAKEJPEG",
+                    content_type="image/jpeg",
+                )
+
+        class _FakeConfig:
+            def __init__(self, allowed_roots):
+                self._allowed_roots = [str(Path(r).resolve()) for r in allowed_roots]
+
+            def is_allowed_path(self, path):
+                rp = str(Path(path).resolve())
+                return any(rp.startswith(root) for root in self._allowed_roots)
+
+        class _FakeClient:
+            def __init__(self):
+                self.calls = []
+
+            async def async_send_message(self, payload):
+                self.calls.append(("send_message", payload))
+                return {"ok": True, "message_id": "MSG_CAM_1"}
+
+            async def async_send_broadcast(self, payload):
+                self.calls.append(("send_broadcast", payload))
+                return {"ok": True, "job_id": "BC_CAM_1"}
+
+            async def async_set_group_picture(self, payload):
+                self.calls.append(("set_group_picture", payload))
+                return {"ok": True}
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sample_file = Path(tmpdir) / "snap.png"
+            sample_file.write_bytes(b"\x89PNG\r\n\x1a\nDATA")
+            secret_file = Path(tmpdir) / "secrets.yaml"
+            secret_file.write_text("token: nope", encoding="utf-8")
+
+            client = _FakeClient()
+            recorded = []
+            hass = types.SimpleNamespace(
+                states=_FakeStates({"camera.sala": object(), "camera.entrada_2": object()}),
+                config=_FakeConfig([tmpdir]),
+            )
+            coord = types.SimpleNamespace(
+                hass=hass,
+                client=client,
+                record_last_event=lambda *a, **kw: recorded.append((a, kw)),
+            )
+
+            # 1. camera_entity_id -> media_base64 via /api/send (no media_url, no media_path)
+            with patch.dict(sys.modules, {"homeassistant.components.camera": _FakeCameraMod}):
+                res = asyncio.run(
+                    self.services._call_send_message(
+                        coord,
+                        {
+                            "recipient": "1203630001@g.us",
+                            "message": "Sala",
+                            "camera_entity_id": "camera.sala",
+                        },
+                    )
+                )
+            self.assertTrue(res["ok"])
+            kind, payload = client.calls[-1]
+            self.assertEqual(kind, "send_message")
+            self.assertEqual(payload["media_url"], "")
+            self.assertEqual(payload["media_path"], "")
+            self.assertEqual(payload["filename"], "camera_sala_snapshot.jpg")
+            self.assertTrue(payload["media_base64"].startswith("data:image/jpeg;base64,"))
+            decoded = base64.b64decode(payload["media_base64"].split(",", 1)[1])
+            self.assertEqual(decoded, b"\xff\xd8\xff\xe0FAKEJPEG")
+
+            # 2. Missing camera_entity_id raises error listing available cameras
+            with patch.dict(sys.modules, {"homeassistant.components.camera": _FakeCameraMod}):
+                with self.assertRaises(Exception) as ctx:
+                    asyncio.run(
+                        self.services._call_send_message(
+                            coord,
+                            {
+                                "recipient": "1203630001@g.us",
+                                "camera_entity_id": "camera.sala_camara_sala",
+                            },
+                        )
+                    )
+            self.assertIn("camera.sala", str(ctx.exception))
+            self.assertIn("camera.entrada_2", str(ctx.exception))
+
+            # 3. Multi-target send_message & send_broadcast forward media_base64
+            with patch.dict(sys.modules, {"homeassistant.components.camera": _FakeCameraMod}):
+                asyncio.run(
+                    self.services._call_send_message(
+                        coord,
+                        {
+                            "recipient": ["15550199999", "15550188888"],
+                            "camera_entity_id": "camera.sala",
+                        },
+                    )
+                )
+            self.assertEqual(client.calls[-1][0], "send_broadcast")
+            self.assertTrue(client.calls[-1][1]["media_base64"].startswith("data:image/jpeg;base64,"))
+
+            with patch.dict(sys.modules, {"homeassistant.components.camera": _FakeCameraMod}):
+                asyncio.run(
+                    self.services._call_send_broadcast(
+                        coord,
+                        {
+                            "targets": ["15550199999"],
+                            "camera_entity_id": "camera.entrada_2",
+                        },
+                    )
+                )
+            self.assertEqual(client.calls[-1][0], "send_broadcast")
+            self.assertEqual(client.calls[-1][1]["filename"], "camera_entrada_2_snapshot.jpg")
+
+            # 4. Local HA-Core media_path converts to media_base64 and strips media_path
+            asyncio.run(
+                self.services._call_send_message(
+                    coord,
+                    {
+                        "recipient": "1203630001@g.us",
+                        "media_path": str(sample_file),
+                    },
+                )
+            )
+            self.assertEqual(client.calls[-1][0], "send_message")
+            self.assertNotIn("media_path", client.calls[-1][1])
+            self.assertEqual(client.calls[-1][1]["filename"], "snap.png")
+            self.assertTrue(client.calls[-1][1]["media_base64"].startswith("data:image/png;base64,"))
+
+            # 5. Path traversal and secrets.yaml are blocked
+            with self.assertRaises(Exception):
+                asyncio.run(
+                    self.services._call_send_message(
+                        coord,
+                        {
+                            "recipient": "1203630001@g.us",
+                            "media_path": f"{tmpdir}/../etc/passwd",
+                        },
+                    )
+                )
+            with self.assertRaises(Exception):
+                asyncio.run(
+                    self.services._call_send_message(
+                        coord,
+                        {
+                            "recipient": "1203630001@g.us",
+                            "media_path": str(secret_file),
+                        },
+                    )
+                )
 
 
 if __name__ == "__main__":

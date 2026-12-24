@@ -1,6 +1,6 @@
 send_message:
   name: Send Message
-  description: Send a text, photo, video, PDF, or voice note to a number, group, or channel.
+  description: Send a text, photo, live camera snapshot (camera_entity_id), video, PDF, or voice note to a number, group, or channel without saving files or building URLs.
   fields:
     config_entry_id:
       name: Bridge Instance
@@ -36,9 +36,16 @@ send_message:
         text:
     media_path:
       name: Local Media Path
-      description: Allowlisted path inside /media, /share, or /config/www.
+      description: Allowlisted path inside /media, /share, or /config/www. Home Assistant Core reads and uploads local files automatically via base64.
       selector:
         text:
+    camera_entity_id:
+      name: Camera Entity (Live Snapshot)
+      description: Capture a live image directly from a Home Assistant camera.* entity and send it without saving files or URLs.
+      example: "camera.sala"
+      selector:
+        entity:
+          domain: camera
     filename:
       name: Filename
       selector:
@@ -269,6 +276,17 @@ send_broadcast:
       name: Media URL
       selector:
         text:
+    media_path:
+      name: Local Media Path
+      description: Allowlisted path inside /media, /share, or /config/www. Home Assistant Core reads and uploads local files automatically via base64.
+      selector:
+        text:
+    camera_entity_id:
+      name: Camera Entity (Live Snapshot)
+      description: Capture a live image directly from a Home Assistant camera.* entity and broadcast it.
+      selector:
+        entity:
+          domain: camera
     sync:
       name: Synchronous (up to 5 targets)
       default: false
@@ -437,6 +455,12 @@ set_group_picture:
       name: Local Image Path
       selector:
         text:
+    camera_entity_id:
+      name: Camera Entity (Live Snapshot)
+      description: Capture a live image from a Home Assistant camera.* entity to use as the group photo.
+      selector:
+        entity:
+          domain: camera
 
 pair_phone:
   name: Generate 8-Digit Pairing Code
