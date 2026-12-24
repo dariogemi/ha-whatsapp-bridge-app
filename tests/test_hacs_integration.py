@@ -94,7 +94,7 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertTrue(data["config_flow"])
         self.assertEqual(data["requirements"], [])
         self.assertEqual(data["iot_class"], "local_push")
-        self.assertEqual(data["version"], "2.10.0")
+        self.assertEqual(data["version"], "2.10.1")
         self.assertIn("messaging_notifications.chat_apps", data.get("categories", []))
         self.assertEqual(data.get("dependencies"), ["frontend", "http", "websocket_api"])
 
@@ -128,6 +128,8 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertIn("/ai-exclude", src)
         self.assertIn("copyTextSafe", src)
         self.assertIn("CHAT_FILTER.startsWith('list:')", src)
+        self.assertIn("let LAST_STATUS_CONNECTED", src)
+        self.assertIn("let AUTO_SWITCHED_TO_CHATS", src)
         match = re.search(r"<script>([\s\S]*)</script>", src)
         self.assertIsNotNone(match, "missing inline <script> in index.html")
         if node := shutil.which("node"):
@@ -1190,6 +1192,244 @@ class TestClientAPIAndAssistBridge(unittest.TestCase):
             )
         )
         self.assertEqual(ran, [])
+
+    def test_speaker_announce_volume_boost_and_restore_google_and_alexa(self) -> None:
+        from unittest.mock import patch
+
+        async def _scenario() -> None:
+            events: list[tuple[str, str, dict]] = []
+            tasks: list[asyncio.Task] = []
+            fail_play = [False]
+            play_transition = [False]
+
+            class _FakeState:
+                def __init__(self, state: str, attrs: dict | None = None):
+                    self.state = state
+                    self.attributes = dict(attrs or {})
+
+            class _FakeStates:
+                def __init__(self, mapping: dict[str, _FakeState]):
+                    self._map = mapping
+
+                def get(self, eid: str):
+                    return self._map.get(eid)
+
+                def async_entity_ids(self, domain: str | None = None):
+                    return [k for k in self._map if domain is None or k.startswith(f"{domain}.")]
+
+            state_map = {
+                "media_player.cast_low": _FakeState("idle", {"volume_level": 0.1, "is_volume_muted": False}),
+                "media_player.cast_loud": _FakeState("idle", {"volume_level": 0.7, "is_volume_muted": False}),
+                "media_player.cast_muted": _FakeState("idle", {"volume_level": 0.15, "is_volume_muted": True}),
+                "media_player.sala_echo_dot_sala": _FakeState("idle", {"volume_level": 0.1, "is_volume_muted": False}),
+                "notify.sala_echo_dot_sala_speak": _FakeState("unknown", {}),
+                "tts.home_assistant_cloud": _FakeState("unknown", {}),
+            }
+
+            class _FakeServices:
+                async def async_call(self, domain, service, service_data, **kwargs):
+                    events.append((domain, service, dict(service_data)))
+                    eid = service_data.get("entity_id") or service_data.get("media_player_entity_id")
+                    if domain == "media_player" and service == "volume_set" and eid in state_map:
+                        state_map[eid].attributes["volume_level"] = service_data["volume_level"]
+                    elif domain == "media_player" and service == "volume_mute" and eid in state_map:
+                        state_map[eid].attributes["is_volume_muted"] = service_data["is_volume_muted"]
+                    elif domain == "media_player" and service == "play_media" and fail_play[0]:
+                        raise RuntimeError("cast unreachable")
+                    elif domain == "tts" and service == "speak" and play_transition[0] and eid in state_map:
+                        state_map[eid].state = "playing"
+
+            class _FakeClient:
+                def __init__(self):
+                    self.fail_media = False
+
+                async def async_get_media_bytes(self, message_id, fmt=""):
+                    if self.fail_media:
+                        raise RuntimeError("bridge 500")
+                    return b"ID3MP3VOICE", "audio/mpeg"
+
+            fake_hass = types.SimpleNamespace(
+                data={},
+                states=_FakeStates(state_map),
+                services=_FakeServices(),
+                config=types.SimpleNamespace(internal_url="http://127.0.0.1:8123", external_url=""),
+                async_create_task=lambda coro: (lambda t: (tasks.append(t), t)[1])(asyncio.create_task(coro)),
+            )
+            fake_client = _FakeClient()
+            fake_coord = types.SimpleNamespace(
+                hass=fake_hass,
+                client=fake_client,
+                entry=types.SimpleNamespace(options={}, data={}),
+            )
+
+            async def _drain_tasks() -> None:
+                while tasks:
+                    batch = list(tasks)
+                    tasks.clear()
+                    await asyncio.gather(*batch)
+
+            with patch.multiple(
+                self.speaker,
+                _ALEXA_VOLUME_SETTLE_SEC=0.005,
+                _CAST_WAKE_TIMEOUT_SEC=0.02,
+                _CAST_START_TIMEOUT_SEC=0.05,
+                _CAST_POLL_INTERVAL_SEC=0.01,
+                _CAST_MAX_WAIT_SEC=0.3,
+                _CAST_POST_PLAY_GRACE_SEC=0.005,
+                _MIN_FALLBACK_RESTORE_SEC=0.02,
+                _MAX_FALLBACK_RESTORE_SEC=0.05,
+            ):
+                # 1. Low-volume Google Cast (0.1) boosts to 0.55, waits while playing, restores to 0.1
+                events.clear()
+                play_transition[0] = True
+                res1 = await self.speaker.async_announce_on_speakers(
+                    fake_hass,
+                    fake_coord,
+                    message="Hola sala",
+                    media_players=["media_player.cast_low"],
+                    audio_mode="tts",
+                )
+                self.assertTrue(res1["ok"])
+                self.assertEqual(res1["volume_adjusted"]["media_player.cast_low"], {"from": 0.1, "to": 0.55})
+                self.assertEqual(state_map["media_player.cast_low"].state, "playing")
+                self.assertAlmostEqual(state_map["media_player.cast_low"].attributes["volume_level"], 0.55)
+                await asyncio.sleep(0.025)
+                # Still playing -> must NOT have restored yet
+                self.assertAlmostEqual(state_map["media_player.cast_low"].attributes["volume_level"], 0.55)
+                state_map["media_player.cast_low"].state = "idle"
+                await _drain_tasks()
+                self.assertAlmostEqual(state_map["media_player.cast_low"].attributes["volume_level"], 0.1)
+                play_transition[0] = False
+
+                # 2. Already-loud Google Cast (0.7) is untouched when min_volume_level=0.55
+                events.clear()
+                res2 = await self.speaker.async_announce_on_speakers(
+                    fake_hass,
+                    fake_coord,
+                    message="Sin subir",
+                    media_players=["media_player.cast_loud"],
+                    audio_mode="tts",
+                )
+                self.assertTrue(res2["ok"])
+                self.assertEqual(res2["volume_adjusted"], {})
+                self.assertFalse(any(s == "volume_set" for _, s, _ in events))
+                await _drain_tasks()
+
+                # 3. Muted low-volume speaker unmutes, boosts, then restores volume and mute
+                events.clear()
+                res3 = await self.speaker.async_announce_on_speakers(
+                    fake_hass,
+                    fake_coord,
+                    message="Con mute",
+                    media_players=["media_player.cast_muted"],
+                    audio_mode="tts",
+                )
+                self.assertTrue(res3["ok"])
+                await _drain_tasks()
+                self.assertAlmostEqual(state_map["media_player.cast_muted"].attributes["volume_level"], 0.15)
+                self.assertTrue(state_map["media_player.cast_muted"].attributes["is_volume_muted"])
+                mute_vals = [d["is_volume_muted"] for _, s, d in events if s == "volume_mute"]
+                self.assertEqual(mute_vals, [False, True])
+
+                # 4. Explicit volume_level=0.75 overrides even loud speakers and restores 0.7
+                events.clear()
+                res4 = await self.speaker.async_announce_on_speakers(
+                    fake_hass,
+                    fake_coord,
+                    message="Fuerte",
+                    media_players=["media_player.cast_loud"],
+                    audio_mode="tts",
+                    volume_level=0.75,
+                )
+                self.assertTrue(res4["ok"])
+                await _drain_tasks()
+                vols4 = [d["volume_level"] for _, s, d in events if s == "volume_set"]
+                self.assertEqual(vols4, [0.75, 0.7])
+
+                # 5. Alexa notify entity auto-resolves paired media_player, boosts before notify, restores after
+                events.clear()
+                res5 = await self.speaker.async_announce_on_speakers(
+                    fake_hass,
+                    fake_coord,
+                    message="Aviso Alexa",
+                    notify_entities=["notify.sala_echo_dot_sala_speak"],
+                    audio_mode="tts",
+                )
+                self.assertTrue(res5["ok"])
+                self.assertEqual(
+                    res5["volume_adjusted"]["media_player.sala_echo_dot_sala"],
+                    {"from": 0.1, "to": 0.55},
+                )
+                await _drain_tasks()
+                vol_up_idx = next(
+                    i for i, (d, s, p) in enumerate(events)
+                    if d == "media_player" and s == "volume_set" and p["volume_level"] == 0.55
+                )
+                notify_idx = next(
+                    i for i, (d, s, _) in enumerate(events) if d == "notify" and s == "send_message"
+                )
+                vol_down_idx = next(
+                    i for i, (d, s, p) in enumerate(events)
+                    if d == "media_player" and s == "volume_set" and p["volume_level"] == 0.1
+                )
+                self.assertLess(vol_up_idx, notify_idx)
+                self.assertLess(notify_idx, vol_down_idx)
+
+                # 6. Overlapping announcements preserve orig_volume (0.1) and restore once at end
+                events.clear()
+                await self.speaker.async_announce_on_speakers(
+                    fake_hass,
+                    fake_coord,
+                    message="Primero",
+                    media_players=["media_player.cast_low"],
+                    audio_mode="tts",
+                )
+                await self.speaker.async_announce_on_speakers(
+                    fake_hass,
+                    fake_coord,
+                    message="Segundo",
+                    media_players=["media_player.cast_low"],
+                    audio_mode="tts",
+                )
+                await _drain_tasks()
+                self.assertAlmostEqual(state_map["media_player.cast_low"].attributes["volume_level"], 0.1)
+                restores = [
+                    p["volume_level"]
+                    for d, s, p in events
+                    if d == "media_player" and s == "volume_set" and p["entity_id"] == "media_player.cast_low" and p["volume_level"] == 0.1
+                ]
+                self.assertEqual(len(restores), 1)
+
+                # 7a. Early fetch failure never boosts volume
+                events.clear()
+                fake_client.fail_media = True
+                with self.assertRaises(Exception):
+                    await self.speaker.async_announce_on_speakers(
+                        fake_hass,
+                        fake_coord,
+                        message_id="BAD_AUDIO",
+                        media_players=["media_player.cast_low"],
+                        audio_mode="original_voice",
+                    )
+                self.assertFalse(any(s == "volume_set" for _, s, _ in events))
+                fake_client.fail_media = False
+
+                # 7b. Playback failure restores original volume immediately
+                events.clear()
+                fail_play[0] = True
+                with self.assertRaises(Exception):
+                    await self.speaker.async_announce_on_speakers(
+                        fake_hass,
+                        fake_coord,
+                        message_id="GOOD_AUDIO",
+                        media_players=["media_player.cast_low"],
+                        audio_mode="original_voice",
+                    )
+                # No need to drain background tasks: failure restores inline
+                self.assertAlmostEqual(state_map["media_player.cast_low"].attributes["volume_level"], 0.1)
+                self.assertEqual(self.speaker._get_volume_leases(fake_hass), {})
+
+        asyncio.run(_scenario())
 
 
 if __name__ == "__main__":

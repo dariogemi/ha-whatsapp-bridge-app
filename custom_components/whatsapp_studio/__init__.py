@@ -65,7 +65,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         name=entry.title,
         manufacturer="WhatsApp Bridge Studio",
         model="Go whatsmeow Gateway",
-        sw_version=str(coordinator.status.get("version", "2.10.0")),
+        sw_version=str(coordinator.status.get("version", "2.10.1")),
         configuration_url=coordinator.client.http_base,
     )
 

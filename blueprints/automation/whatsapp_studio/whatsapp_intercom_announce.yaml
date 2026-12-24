@@ -75,6 +75,21 @@ blueprint:
       default: "📢"
       selector:
         text:
+    min_volume_level:
+      name: Minimum Announcement Volume (0.0 – 1.0)
+      description: Automatically raises Google Cast/Nest and paired Alexa Echo Dot speakers that are below this volume (or muted) before speaking, and restores their original volume afterwards. Set to 0 to disable auto-boost.
+      default: 0.55
+      selector:
+        number:
+          min: 0
+          max: 1
+          step: 0.05
+    restore_volume:
+      name: Restore Original Volume
+      description: Restore each speaker's original volume level and mute state after the announcement finishes.
+      default: true
+      selector:
+        boolean:
 
 mode: queued
 
@@ -90,6 +105,8 @@ variables:
   sel_mode: !input audio_mode
   ann_prefix: !input prefix
   ack_emoji: !input reaction_emoji
+  min_vol: !input min_volume_level
+  restore_vol: !input restore_volume
 
 trigger:
   - trigger: event
@@ -157,3 +174,5 @@ action:
       stt_entity: "{{ sel_stt }}"
       audio_mode: "{{ sel_mode }}"
       prefix: "{{ ann_prefix }}"
+      min_volume_level: "{{ min_vol }}"
+      restore_volume: "{{ restore_vol }}"

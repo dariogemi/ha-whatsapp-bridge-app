@@ -6,7 +6,7 @@
     Powered by native Go (<code>whatsmeow</code>) · ~30 MB RAM · Zero Chromium · Zero Cloud Fees
   </p>
   <p>
-    <img src="https://img.shields.io/badge/Bridge%20&%20HACS-2.10.0-gold.svg" alt="Version 2.10.0" />
+    <img src="https://img.shields.io/badge/Bridge%20&%20HACS-2.10.1-gold.svg" alt="Version 2.10.1" />
     <img src="https://img.shields.io/badge/RAM-~30%20MB-34d399.svg" alt="~30 MB RAM" />
     <img src="https://img.shields.io/badge/Arch-aarch64%20%7C%20amd64%20%7C%20armv7-blue.svg" alt="Architectures" />
     <img src="https://img.shields.io/badge/Home%20Assistant-Ingress%20Ready-41BDF5.svg" alt="Ingress Ready" />
@@ -108,7 +108,7 @@ Use **Configure** on the integration entry anytime to add saved contacts or grou
   <img src="https://raw.githubusercontent.com/dariogemi/ha-whatsapp-bridge-app/main/docs/screenshot-ha-whatsapp-card.png" alt="WhatsApp Web Full-Screen Card in Home Assistant" width="100%" />
 </div>
 
-### Built-in Ingress Chats, Avatars, Bulk Actions, Voice Notes PTT & Lists (`v2.10.0`)
+### Built-in Ingress Chats, Avatars, Bulk Actions, Voice Notes PTT & Lists (`v2.10.1`)
 - **Built-in `💬 Chats` Tab in App Ingress UI:** Chat, sync 1:1 contacts & custom WhatsApp Lists, filter Archived chats, send/receive media, record voice notes, launch polls, pin/archive, and react directly from the App sidebar UI even without installing the HACS/Marketplace integration.
 - **Full-Screen WhatsApp Web Card (`custom:whatsapp-studio-chat-card`):** Bundled automatically inside the HACS integration — adapts below Home Assistant's top header and right of the sidebar ([Dashboard Guide](https://github.com/dariogemi/ha-whatsapp-bridge-app/blob/main/docs/WHATSAPP_DASHBOARD.md)).
 - **Multi-Account in One Add-on (~35 MB total RAM):** Click **+ Nueva Cuenta** in the Studio Web UI to link additional WhatsApp numbers cleanly inside the same container (`X-Account-ID` / `?account_id=<id>`), then add extra entries in Home Assistant targeting each `account_id`.
@@ -314,7 +314,7 @@ action:
 ---
 
 <details>
-<summary><strong>Developer Reference — Complete HTTP & WebSocket API (v2.10.0)</strong></summary>
+<summary><strong>Developer Reference — Complete HTTP & WebSocket API (v2.10.1)</strong></summary>
 
 ### HTTP Endpoints
 | Method | Endpoint | Purpose |

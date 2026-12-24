@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WhatsApp Bridge Studio · Panel de Control v2.10.0</title>
+  <title>WhatsApp Bridge Studio · Panel de Control v2.10.1</title>
   <style>
     :root {
       --bg: #070a13;
@@ -767,7 +767,7 @@
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-12.5 7.5L3 20.5l1.6-5.2A8.5 8.5 0 1 1 21 11.5z"/></svg>
         </div>
         <div>
-          <h1>WhatsApp Bridge Studio <span style="font-size:0.78rem;color:var(--muted);font-weight:400;" id="verBadge">v2.10.0</span></h1>
+          <h1>WhatsApp Bridge Studio <span style="font-size:0.78rem;color:var(--muted);font-weight:400;" id="verBadge">v2.10.1</span></h1>
           <p id="subInfo">Cargando estado del servicio...</p>
         </div>
       </div>
@@ -1249,6 +1249,8 @@
 
   <script>
     let LAST_CFG = null;
+    let LAST_STATUS_CONNECTED = false;
+    let AUTO_SWITCHED_TO_CHATS = false;
     let LAST_GROUPS = [];
     let LAST_PAIR_CODE = '';
     let WS_CONN = null;
@@ -1596,14 +1598,20 @@
     }
 
     async function loadStatus() {
+      let st = null;
       try {
         const res = await apiFetch(`./api/status?account_id=${encodeURIComponent(CURRENT_ACCOUNT_ID)}`);
         if (!res.ok) return;
-        const st = await res.json();
-        applyStatusUI(st);
+        st = await res.json();
       } catch (e) {
         document.getElementById('statusPill').className = 'status-pill error';
         document.getElementById('statusText').textContent = 'Sin respuesta HTTP';
+        return;
+      }
+      try {
+        applyStatusUI(st);
+      } catch (uiErr) {
+        console.error('applyStatusUI error:', uiErr);
       }
     }
 

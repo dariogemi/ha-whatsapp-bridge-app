@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.10.1 — Smart Speaker Volume Boost & Restore + Ingress Status Fix
+- **Smart Speaker Volume Boost & Restore (`speaker_bridge.py`, `services.py`, `services.yaml`, `whatsapp_intercom_announce.yaml`):**
+  - `whatsapp_studio.announce` now accepts `min_volume_level` (default `0.55`, set `0` to disable auto-boost) and `restore_volume` (default `true`).
+  - Automatically unmutes and raises low-volume **Google Cast / Nest** speakers and **Amazon Alexa Echo Dot** speakers (auto-resolving the paired `media_player.*` via HA's Entity Registry or naming fallback) before playing, then restores the exact original `volume_level` and mute state once playback finishes.
+  - Uses generation-tracked volume leases so overlapping announcements never overwrite the original volume, validates/stages audio *before* boosting, and restores immediately on playback failure.
+- **Ingress UI `"Sin respuesta HTTP"` Fix (`ui/index.html`):** Declared `LAST_STATUS_CONNECTED` and `AUTO_SWITCHED_TO_CHATS` and separated network vs. UI rendering `try/catch` blocks so valid `/api/status` HTTP 200 responses never trigger a false `"Sin respuesta HTTP"` banner.
+
 ## 2.10.0 — AI Inbox, Scope Control (`ai_excluded`) & 1-Click Copy Chat ID + YAML Snippet
 - **AI Inbox (`meta_store.go`, `chats.go`, `main.go`, `api.py`, `services.py`, `services.yaml`):** Added `GET /api/messages/recent` in Go (filters: `since_hours`, `unread_only`, `list_name`, `exclude_archived`, `exclude_muted`, `exclude_ai_excluded`, `excluded_chats`, `query`, `limit`, `include_own`) and 4 new HA actions: `whatsapp_studio.get_recent_messages`, `get_chats`, `get_chat_messages`, and `mark_chat_read`. External messages carry `untrusted_content: true`, `trust_level: "untrusted_external_data"`, and a `security_notice` warning against prompt injection and requiring confirmation before replying to third parties.
 - **Scope Control & 1-Click AI Exclusion (`meta_store.go`, `chats.go`, `websocket_api.py`, `assist_bridge.py`, `config_flow.py`):** Added `ai_excluded` column in SQLite (preserved across `@lid` merges), `POST /api/chats/{jid}/ai-exclude`, bulk `ai_exclude`/`ai_include`, `whatsapp_studio/ai_exclude_chat` WS command, and a new **AI Inbox & Group Scope Control** options step (`ai_command_chat`, `ai_exclude_archived`, `ai_exclude_muted`, `ai_excluded_chats`, `ai_allowed_lists`) with real-name dropdown selectors.

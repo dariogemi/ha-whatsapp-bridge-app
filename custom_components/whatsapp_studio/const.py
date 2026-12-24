@@ -49,7 +49,7 @@ EVENT_REACTION_RECEIVED = "whatsapp_studio_reaction_received"
 EVENT_GROUPS_RECEIVED = "whatsapp_studio_groups_received"
 EVENT_CHATS_SYNCED = "whatsapp_studio_chats_synced"
 
-CARD_VERSION = "2.10.0"
+CARD_VERSION = "2.10.1"
 FRONTEND_STATIC_URL = "/whatsapp_studio_static"
 
 ISSUE_AUTH_FAILED = "auth_failed"

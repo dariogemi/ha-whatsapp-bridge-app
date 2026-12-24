@@ -641,13 +641,28 @@ announce:
       selector:
         boolean:
     volume_level:
-      name: Temporary Volume (0.0 – 1.0)
-      description: Optional volume override for media players during the announcement (restored automatically afterwards).
+      name: Exact Temporary Volume (0.0 – 1.0)
+      description: Optional exact volume override for Google Cast/Nest and paired Alexa Echo Dot speakers during the announcement (restored afterwards when restore_volume is true).
       selector:
         number:
           min: 0
           max: 1
           step: 0.05
+    min_volume_level:
+      name: Minimum Announcement Volume (0.0 – 1.0)
+      description: Automatically boosts Google Cast/Nest and paired Alexa Echo Dot speakers whose current volume is below this floor (or muted) before speaking, then restores their original volume and mute state afterwards. Set to 0 to disable auto-boost.
+      default: 0.55
+      selector:
+        number:
+          min: 0
+          max: 1
+          step: 0.05
+    restore_volume:
+      name: Restore Original Volume
+      description: Restore each speaker's original volume level and mute state once playback finishes.
+      default: true
+      selector:
+        boolean:
 
 get_recent_messages:
   name: Get Recent Messages (AI Inbox)

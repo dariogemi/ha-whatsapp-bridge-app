@@ -244,6 +244,10 @@ ANNOUNCE_SCHEMA = vol.Schema(
         vol.Optional("language", default=""): cv.string,
         vol.Optional("announce", default=True): cv.boolean,
         vol.Optional("volume_level"): vol.All(vol.Coerce(float), vol.Range(min=0.0, max=1.0)),
+        vol.Optional("min_volume_level", default=0.55): vol.All(
+            vol.Coerce(float), vol.Range(min=0.0, max=1.0)
+        ),
+        vol.Optional("restore_volume", default=True): cv.boolean,
     }
 )
 
@@ -651,6 +655,8 @@ async def _call_announce(
         language=str(data.get("language") or ""),
         announce=bool(data.get("announce", True)),
         volume_level=data.get("volume_level"),
+        min_volume_level=data.get("min_volume_level", 0.55),
+        restore_volume=bool(data.get("restore_volume", True)),
     )
     targets_summary = ", ".join(
         list(res.get("media_players_sent") or [])[:2]
