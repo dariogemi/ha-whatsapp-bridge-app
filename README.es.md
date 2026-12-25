@@ -38,7 +38,7 @@
 El repositorio `dariogemi/ha-whatsapp-bridge-app` incluye **ambas** partes integradas para que puedas usarlo standalone o con automatización total en Home Assistant:
 
 1. **App de Home Assistant (Add-on) / Docker Gateway** *(Ajustes → Apps → App Store)*: Motor ultraligero en Go (~30 MB RAM) con QR + código de 8 dígitos, multi-cuenta, API REST/WebSocket/OpenAPI y pestaña **💬 Chats (WhatsApp Web)** integrada directo en la barra lateral vía Ingress (funciona por sí sola).
-2. **Integración Nativa en Marketplace / HACS (`whatsapp_studio`)** *(Ajustes → Marketplace / HACS → categoría Integración, mismo enlace del repo)*: Autodetecta la App instalada en 1 clic y habilita la **tarjeta Lovelace Full-Screen** (`custom:whatsapp-studio-chat-card`), entidades nativas (`sensor`, `switch`, `button`, `notify`), 13 acciones `whatsapp_studio.*`, **HA Assist 1-Clic (Voz y Texto)**, Device Triggers multi-cuenta y 3 Blueprints.
+2. **Integración Nativa en Marketplace / HACS (`whatsapp_studio`)** *(Ajustes → Marketplace / HACS → categoría Integración, mismo enlace del repo)*: Autodetecta la App instalada en 1 clic y habilita la **tarjeta Lovelace Full-Screen** (`custom:whatsapp-studio-chat-card`), entidades nativas (`sensor`, `switch`, `button`, `notify`), **20 acciones `whatsapp_studio.*`**, **Snapshots directos de cámara (`camera_entity_id`)**, **Intercomunicador Google Nest / Alexa con volumen automático y restauración**, **AI Inbox con Scope Control 1-clic**, **HA Assist 1-Clic (Voz y Texto)**, Device Triggers multi-cuenta y **4 Blueprints oficiales**.
 
 ---
 
@@ -79,7 +79,7 @@ La mayoría de los puentes autoalojados dependen de **Chromium headless** o moto
 
 ## Todo Incluido de Fábrica
 
-- **Integración HACS Cero-YAML (`custom_components/whatsapp_studio`):** 15 acciones `whatsapp_studio.*` guiadas en la UI (incluyendo `transcribe_audio` STT, `send_tts` notas de voz Opus PTT, envío multi-destinatario en `send_message` y mensajes temporales `expiration`), entidades `notify` por chat/grupo, `switch` para Assist y Alertas Admin, botones de reconexión y **Cerrar Sesión / Nuevo QR**, sensores con atributos del último mensaje, **Device Triggers** y **HA Repairs**.
+- **Integración HACS Cero-YAML (`custom_components/whatsapp_studio`):** 20 acciones `whatsapp_studio.*` guiadas en la UI — incluyendo **Snapshots directos de cámara (`camera_entity_id`)**, **Anuncios en Parlantes (`announce` para Google Nest/Cast y Alexa con subida y restauración automática de volumen)**, **AI Inbox (`get_recent_messages`, `get_chats`, `get_chat_messages`, `mark_chat_read` con exclusión 1-clic `🚫🤖` y defensa contra prompt-injection)**, `transcribe_audio` STT, `send_tts` notas de voz Opus PTT, envío multi-destinatario en `send_message` y mensajes temporales `expiration` — más entidades `notify` por chat/grupo, `switch`, botones de reconexión/cierre de sesión, **Device Triggers** y **HA Repairs**.
 - **Puente 1-Clic con HA Assist (Texto y Notas de Voz):** Autorizá números en Opciones para hablar con Assist mediante `stt` → `conversation.process` → respuesta en texto o **nota de voz Opus** (mostrando presencia *grabando audio...*).
 - **Alertas Proactivas y Comandos de Admin:** Avisos opcionales al iniciar HA o reconectar tras caída + comandos autorizados (`!wa-status`, `!wa-diagnose`, `!wa-logs`, `!wa-reconnect`, `!wa-help`).
 - **Descubrimiento de Grupos y Canales:** Copiá IDs en 1 clic desde el panel Studio o ejecutá `whatsapp_studio.get_groups` con `create_notification: true` para ver una tabla Markdown en tus notificaciones de HA.

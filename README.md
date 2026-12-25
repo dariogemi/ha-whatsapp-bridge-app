@@ -38,7 +38,7 @@
 This repository (`dariogemi/ha-whatsapp-bridge-app`) includes **both** components so you can start simple or unlock full Home Assistant automation:
 
 1. **Home Assistant App (Add-on) / Docker Gateway** *(Settings → Apps → App Store)*: Ultralight ~30 MB Go engine with QR + 8-digit pairing, multi-account profiles, REST/WebSocket/OpenAPI, and a built-in **💬 Chats (WhatsApp Web)** tab inside the sidebar Ingress UI (works standalone).
-2. **Home Assistant Marketplace / HACS Integration (`whatsapp_studio`)** *(Settings → Marketplace / HACS → Integration, same repo URL)*: Auto-detects the running App in 1 click and unlocks the full-screen **Lovelace Card** (`custom:whatsapp-studio-chat-card`), native HA entities (`sensor`, `switch`, `button`, `notify`), 13 `whatsapp_studio.*` actions, **1-Click Assist AI (Text & Voice)**, multi-account Device Triggers, and 3 Blueprints.
+2. **Home Assistant Marketplace / HACS Integration (`whatsapp_studio`)** *(Settings → Marketplace / HACS → Integration, same repo URL)*: Auto-detects the running App in 1 click and unlocks the full-screen **Lovelace Card** (`custom:whatsapp-studio-chat-card`), native HA entities (`sensor`, `switch`, `button`, `notify`), **20 `whatsapp_studio.*` actions**, **Direct Camera Snapshots (`camera_entity_id`)**, **Hybrid Google Nest / Alexa Speaker Intercom with Auto Volume Restore**, **AI Inbox with 1-Click Scope Control**, **1-Click Assist AI (Text & Voice)**, multi-account Device Triggers, and **4 official Blueprints**.
 
 ---
 
@@ -79,7 +79,7 @@ Most WhatsApp gateways for Home Assistant wrap **headless Chromium** or heavy **
 
 ## Everything Included Out of the Box
 
-- **Zero-YAML HACS Integration (`custom_components/whatsapp_studio`):** 15 UI-guided `whatsapp_studio.*` actions (including `transcribe_audio` STT, `send_tts` Opus PTT voice replies, multi-recipient `send_message`, and auto-expiring `expiration` timers), per-chat `notify` entities, `switch` toggles for Assist & Admin Alerts, diagnostic/logout `button` entities, last-event `sensor` attributes, native **Device Triggers**, and **HA Repairs**.
+- **Zero-YAML HACS Integration (`custom_components/whatsapp_studio`):** 20 UI-guided `whatsapp_studio.*` actions — including **Direct Camera Snapshots (`camera_entity_id`)**, **Hybrid Home Speaker Announcements (`announce` for Google Nest/Cast & Alexa with automatic volume boost/restore)**, **AI Inbox (`get_recent_messages`, `get_chats`, `get_chat_messages`, `mark_chat_read` with 1-click `🚫🤖` Scope Control & prompt-injection tagging)**, `transcribe_audio` STT, `send_tts` Opus PTT voice replies, multi-recipient `send_message`, and auto-expiring `expiration` timers — plus per-chat `notify` entities, `switch` toggles, diagnostic `button` entities, native **Device Triggers**, and **HA Repairs**.
 - **1-Click Home Assistant Assist (Text & Voice Notes):** Authorize trusted numbers in Options to talk directly to Assist via `stt` → `conversation.process` → text or **Opus voice note** reply (with live `recording...` presence).
 - **Proactive Admin Alerts & Commands:** Optional HA startup and reconnect-downtime alerts plus authorized WhatsApp commands (`!wa-status`, `!wa-diagnose`, `!wa-logs`, `!wa-reconnect`, `!wa-help`).
 - **Group & Channel Discovery:** Inspect IDs in the Ingress Studio UI or run `whatsapp_studio.get_groups` with `create_notification: true` for an instant Markdown table in HA Notifications.
