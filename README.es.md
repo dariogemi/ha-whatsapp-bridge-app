@@ -209,6 +209,17 @@ rest_command:
 
 ---
 
+## Más Proyectos de Home Assistant por [@dariogemi](https://github.com/dariogemi)
+
+Combiná **WhatsApp Bridge Studio** con nuestros otros proyectos open source para armar un ecosistema completo de IA local y domótica en Home Assistant:
+
+| Proyecto | Qué hace | Enlaces |
+| :--- | :--- | :--- |
+| **🤖 [FreeAI Manager](https://github.com/dariogemi/freeai-manager)** | Gateway unificado multi-proveedor de IA y gestor para Home Assistant (**App + HACS**) con importación masiva de API keys, enrutamiento inteligente de modelos y filtros de privacidad — el cerebro ideal detrás de WhatsApp Assist y AI Inbox. | [GitHub](https://github.com/dariogemi/freeai-manager) · [Agregar App](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fdariogemi%2Ffreeai-manager) |
+| **🖥️ [HA Companion para Windows (x86)](https://github.com/dariogemi/home-assistant-companion-windows-x86)** | App nativa y liviana de Home Assistant Companion para Windows 8 / 8.1 / 10 / 11 (32 y 64 bits) con instalador oficial y documentación. | [GitHub](https://github.com/dariogemi/home-assistant-companion-windows-x86) |
+
+---
+
 ## Licencia y Aviso Legal
 
 - Distribuido bajo [Licencia MIT](LICENSE).
