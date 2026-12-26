@@ -20,6 +20,11 @@ _LOGGER = logging.getLogger(__name__)
 _NON_DIGIT_RE = re.compile(r"[^\d]+")
 _BOT_TTS_PREFIXES = ("wa_studio_tts_", "assist_tts_")
 _PREFERRED_ES_LOCALES = ("es-uy", "es-ar", "es-es", "es-419", "es-mx")
+_PCM_BYTES_PER_SEC = 16000 * 2  # 16kHz, 16-bit mono PCM
+_STT_CHUNK_SECONDS = 20
+_STT_SINGLE_PASS_MAX_SECONDS = 25
+_STT_MAX_CHUNKS = 18  # up to 6 minutes of voice audio
+UNINTELLIGIBLE_AUDIO_MARKER = "[audio sin voz reconocible]"
 _MIME_EXT_MAP = {
     "audio/ogg": ".ogg",
     "audio/opus": ".ogg",
@@ -140,16 +145,103 @@ async def _bytes_chunks(data: bytes, chunk_size: int = 4096) -> AsyncIterator[by
         yield data[idx : idx + chunk_size]
 
 
+def resolve_default_stt_entity(hass: Any, requested: str = "") -> str:
+    """Resolve explicit stt_entity or auto-select Whisper / first available HA STT entity."""
+    clean = str(requested or "").strip()
+    if clean:
+        return clean
+    states = getattr(hass, "states", None)
+    if states is None or not hasattr(states, "async_entity_ids"):
+        return ""
+    candidates = list(states.async_entity_ids("stt") or [])
+    if not candidates:
+        return ""
+    for pref in ("stt.faster_whisper",):
+        if pref in candidates:
+            return pref
+    for cand in candidates:
+        if "whisper" in cand.lower():
+            return cand
+    for cand in candidates:
+        if "cloud" not in cand.lower():
+            return cand
+    return candidates[0]
+
+
+def split_pcm_into_chunks(
+    pcm_bytes: bytes,
+    chunk_seconds: int = _STT_CHUNK_SECONDS,
+    single_pass_max_seconds: int = _STT_SINGLE_PASS_MAX_SECONDS,
+    max_chunks: int = _STT_MAX_CHUNKS,
+) -> list[bytes]:
+    """Split 16kHz 16-bit mono PCM into bounded chunks to prevent local STT timeouts."""
+    if not pcm_bytes:
+        return []
+    single_limit = max(1, int(single_pass_max_seconds)) * _PCM_BYTES_PER_SEC
+    if len(pcm_bytes) <= single_limit:
+        return [pcm_bytes]
+    # Align chunk size to 2-byte PCM frame boundary
+    chunk_bytes = max(2, (max(1, int(chunk_seconds)) * _PCM_BYTES_PER_SEC) & ~1)
+    chunks: list[bytes] = []
+    for offset in range(0, len(pcm_bytes), chunk_bytes):
+        if len(chunks) >= max_chunks:
+            break
+        part = pcm_bytes[offset : offset + chunk_bytes]
+        if part:
+            chunks.append(part)
+    return chunks
+
+
+def _is_audio_message(msg: dict[str, Any]) -> bool:
+    if not isinstance(msg, dict):
+        return False
+    mtype = str(msg.get("msg_type") or msg.get("type") or "").strip().lower()
+    mime = str(msg.get("media_mimetype") or "").strip().lower()
+    return mtype == "audio" or mime.startswith("audio/")
+
+
 async def async_transcribe_whatsapp_audio(
     hass: Any,
     coordinator: WhatsAppStudioCoordinator,
     *,
-    stt_entity: str,
+    stt_entity: str = "",
     message_id: str = "",
     media_path: str = "",
     language: str = "",
+    use_cache: bool = True,
+    save_transcript: bool = True,
+    force: bool = False,
 ) -> dict[str, Any]:
-    """Download/load WhatsApp audio, transcode to 16kHz mono PCM, and transcribe with HA STT."""
+    """Download/load WhatsApp audio, transcode to 16kHz mono PCM, chunk if long, and transcribe."""
+    msg_id = str(message_id or "").strip()
+    resolved_stt = resolve_default_stt_entity(hass, stt_entity)
+
+    if msg_id and use_cache and not force and hasattr(coordinator.client, "async_get_message_transcript"):
+        try:
+            cached_res = await coordinator.client.async_get_message_transcript(msg_id)
+            cached_text = str((cached_res or {}).get("transcript") or "").strip()
+            if cached_text:
+                return {
+                    "ok": True,
+                    "text": cached_text,
+                    "language": language or getattr(getattr(hass, "config", None), "language", "") or "es",
+                    "stt_entity": resolved_stt,
+                    "cached": True,
+                    "unintelligible": cached_text == UNINTELLIGIBLE_AUDIO_MARKER,
+                }
+        except Exception:
+            pass
+
+    if not resolved_stt:
+        return {
+            "ok": False,
+            "text": "",
+            "language": language,
+            "stt_entity": "",
+            "cached": False,
+            "error": "No STT entity specified or available in Home Assistant",
+        }
+
     try:
         from homeassistant.components import stt
     except ImportError as err:
@@ -157,18 +249,20 @@ async def async_transcribe_whatsapp_audio(
             "ok": False,
             "text": "",
             "language": language,
-            "stt_entity": stt_entity,
+            "stt_entity": resolved_stt,
+            "cached": False,
             "error": f"Home Assistant STT component unavailable: {err}",
         }
 
-    entity = stt.async_get_speech_to_text_entity(hass, stt_entity)
+    entity = stt.async_get_speech_to_text_entity(hass, resolved_stt)
     if entity is None:
         return {
             "ok": False,
             "text": "",
             "language": language,
-            "stt_entity": stt_entity,
-            "error": f"STT entity not found: {stt_entity}",
+            "stt_entity": resolved_stt,
+            "cached": False,
+            "error": f"STT entity not found: {resolved_stt}",
         }
 
     lang = resolve_stt_language(
@@ -181,13 +275,13 @@ async def async_transcribe_whatsapp_audio(
     input_path = str(media_path or "").strip()
     try:
         if not (input_path and os.path.isfile(input_path)):
-            msg_id = str(message_id or "").strip()
             if not msg_id:
                 return {
                     "ok": False,
                     "text": "",
                     "language": lang,
-                    "stt_entity": stt_entity,
+                    "stt_entity": resolved_stt,
+                    "cached": False,
                     "error": "Provide message_id or an accessible media_path",
                 }
             raw_bytes, mime = await coordinator.client.async_get_media_bytes(msg_id)
@@ -196,7 +290,8 @@ async def async_transcribe_whatsapp_audio(
                     "ok": False,
                     "text": "",
                     "language": lang,
-                    "stt_entity": stt_entity,
+                    "stt_entity": resolved_stt,
+                    "cached": False,
                     "error": "Downloaded audio payload is empty",
                 }
             ext = _MIME_EXT_MAP.get(mime.lower().split(";")[0].strip(), ".ogg")
@@ -220,14 +315,15 @@ async def async_transcribe_whatsapp_audio(
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        pcm_bytes, stderr_bytes = await asyncio.wait_for(proc.communicate(), timeout=25)
+        pcm_bytes, stderr_bytes = await asyncio.wait_for(proc.communicate(), timeout=45)
         if proc.returncode != 0 or not pcm_bytes:
             err_msg = (stderr_bytes or b"").decode("utf-8", errors="ignore").strip()[-200:]
             return {
                 "ok": False,
                 "text": "",
                 "language": lang,
-                "stt_entity": stt_entity,
+                "stt_entity": resolved_stt,
+                "cached": False,
                 "error": f"ffmpeg failed: {err_msg or proc.returncode}",
             }
 
@@ -239,20 +335,49 @@ async def async_transcribe_whatsapp_audio(
             sample_rate=getattr(stt.AudioSampleRates, "SAMPLERATE_16000", 16000),
             channel=getattr(stt.AudioChannels, "CHANNEL_MONO", 1),
         )
-        result = await entity.async_process_audio_stream(metadata, _bytes_chunks(pcm_bytes))
-        if result.result == stt.SpeechResultState.SUCCESS and result.text:
+        pcm_chunks = split_pcm_into_chunks(pcm_bytes)
+        parts: list[str] = []
+        last_err = ""
+        for idx, chunk in enumerate(pcm_chunks):
+            try:
+                result = await entity.async_process_audio_stream(metadata, _bytes_chunks(chunk))
+                if result.result == stt.SpeechResultState.SUCCESS and str(result.text or "").strip():
+                    parts.append(str(result.text).strip())
+            except Exception as chunk_err:
+                last_err = str(chunk_err)
+                _LOGGER.warning(
+                    "WhatsApp STT chunk %d/%d failed for %s: %s",
+                    idx + 1,
+                    len(pcm_chunks),
+                    msg_id or input_path,
+                    chunk_err,
+                )
+
+        full_text = " ".join(parts).strip()
+        if full_text:
+            if msg_id and save_transcript and hasattr(coordinator.client, "async_set_message_transcript"):
+                try:
+                    await coordinator.client.async_set_message_transcript(msg_id, full_text)
+                except Exception:
+                    pass
             return {
                 "ok": True,
-                "text": result.text.strip(),
+                "text": full_text,
                 "language": lang,
-                "stt_entity": stt_entity,
+                "stt_entity": resolved_stt,
+                "cached": False,
+                "chunks": len(pcm_chunks),
+                "unintelligible": False,
             }
         return {
             "ok": False,
             "text": "",
             "language": lang,
-            "stt_entity": stt_entity,
-            "error": "No speech recognized",
+            "stt_entity": resolved_stt,
+            "cached": False,
+            "chunks": len(pcm_chunks),
+            "unintelligible": True,
+            "error": last_err or "No speech recognized",
         }
     except Exception as err:
         _LOGGER.warning("WhatsApp STT transcription failed: %s", err)
@@ -260,7 +385,8 @@ async def async_transcribe_whatsapp_audio(
             "ok": False,
             "text": "",
             "language": lang,
-            "stt_entity": stt_entity,
+            "stt_entity": resolved_stt,
+            "cached": False,
             "error": str(err),
         }
     finally:
@@ -269,6 +395,68 @@ async def async_transcribe_whatsapp_audio(
                 os.remove(tmp_path)
             except OSError:
                 pass
+
+
+async def async_enrich_messages_with_transcripts(
+    hass: Any,
+    coordinator: WhatsAppStudioCoordinator,
+    messages: list[dict[str, Any]],
+    *,
+    transcribe_audio: bool = False,
+    stt_entity: str = "",
+    language: str = "",
+    max_audio_transcriptions: int = 5,
+) -> tuple[list[dict[str, Any]], int]:
+    """On-demand audio transcription with SQLite caching for AI Inbox message lists."""
+    if not transcribe_audio or not messages:
+        return messages, 0
+
+    resolved_stt = resolve_default_stt_entity(hass, stt_entity)
+    if not resolved_stt:
+        return messages, 0
+
+    cap = max(1, min(15, int(max_audio_transcriptions or 5)))
+    fresh_count = 0
+    enriched: list[dict[str, Any]] = []
+    for raw in messages:
+        if not isinstance(raw, dict):
+            enriched.append(raw)
+            continue
+        item = dict(raw)
+        existing = str(item.get("transcript") or "").strip()
+        msg_id = str(item.get("message_id") or "").strip()
+        if (
+            not existing
+            and msg_id
+            and _is_audio_message(item)
+            and bool(item.get("media_available", item.get("has_media", False)))
+            and fresh_count < cap
+        ):
+            res = await async_transcribe_whatsapp_audio(
+                hass,
+                coordinator,
+                stt_entity=resolved_stt,
+                message_id=msg_id,
+                language=language,
+                use_cache=True,
+                save_transcript=True,
+            )
+            if res.get("ok") and str(res.get("text") or "").strip():
+                item["transcript"] = str(res["text"]).strip()
+                if not res.get("cached"):
+                    fresh_count += 1
+            elif res.get("unintelligible"):
+                item["transcript"] = UNINTELLIGIBLE_AUDIO_MARKER
+                fresh_count += 1
+                if hasattr(coordinator.client, "async_set_message_transcript"):
+                    try:
+                        await coordinator.client.async_set_message_transcript(
+                            msg_id, UNINTELLIGIBLE_AUDIO_MARKER
+                        )
+                    except Exception:
+                        pass
+        enriched.append(item)
+    return enriched, fresh_count
 
 
 async def async_synthesize_tts_bytes(

@@ -276,6 +276,21 @@ class WhatsAppStudioClient:
         encoded = quote(chat_jid, safe="")
         return await self._request("POST", f"/api/chats/{encoded}/read", payload={}, timeout_sec=15)
 
+    async def async_get_message_transcript(self, message_id: str) -> dict[str, Any]:
+        encoded = quote(str(message_id or "").strip(), safe="")
+        return await self._request("GET", f"/api/messages/{encoded}/transcript", timeout_sec=10)
+
+    async def async_set_message_transcript(
+        self, message_id: str, transcript: str
+    ) -> dict[str, Any]:
+        encoded = quote(str(message_id or "").strip(), safe="")
+        return await self._request(
+            "POST",
+            f"/api/messages/{encoded}/transcript",
+            payload={"transcript": str(transcript or "").strip()},
+            timeout_sec=10,
+        )
+
     async def async_get_media_bytes(
         self, message_id: str, fmt: str = "", max_bytes: int = 25 * 1024 * 1024
     ) -> tuple[bytes, str]:

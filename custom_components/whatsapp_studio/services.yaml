@@ -497,9 +497,9 @@ transcribe_audio:
       selector:
         text:
     stt_entity:
-      name: STT Entity
-      required: true
-      example: "stt.home_assistant_cloud"
+      name: STT Entity (Optional)
+      description: Optional Home Assistant STT entity. Leave blank to auto-select local Whisper (stt.faster_whisper) or first available STT entity.
+      example: "stt.faster_whisper"
       selector:
         entity:
           domain: stt
@@ -508,6 +508,16 @@ transcribe_audio:
       description: Optional locale hint (e.g. es, es-UY, en-US).
       selector:
         text:
+    force:
+      name: Force Re-transcribe (Ignore Cache)
+      default: false
+      selector:
+        boolean:
+    save_transcript:
+      name: Save Transcript to SQLite Cache
+      default: true
+      selector:
+        boolean:
 
 send_tts:
   name: Send Text-to-Speech Voice Note (PTT)
@@ -723,6 +733,29 @@ get_recent_messages:
       default: false
       selector:
         boolean:
+    transcribe_audio:
+      name: Transcribe Audio Messages On Demand
+      description: Automatically transcribe voice notes using Home Assistant STT (with SQLite transcript caching).
+      default: false
+      selector:
+        boolean:
+    stt_entity:
+      name: STT Entity (Optional)
+      description: Optional STT entity for audio transcription (auto-selects local Whisper when omitted).
+      selector:
+        entity:
+          domain: stt
+    language:
+      name: STT Language (Optional)
+      selector:
+        text:
+    max_audio_transcriptions:
+      name: Max New Audio Transcriptions per Call
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 15
 
 get_chats:
   name: Get Chats (AI Inbox)
@@ -814,6 +847,28 @@ get_chat_messages:
       default: false
       selector:
         boolean:
+    transcribe_audio:
+      name: Transcribe Audio Messages On Demand
+      description: Automatically transcribe voice notes in this chat using Home Assistant STT (with SQLite caching).
+      default: false
+      selector:
+        boolean:
+    stt_entity:
+      name: STT Entity (Optional)
+      selector:
+        entity:
+          domain: stt
+    language:
+      name: STT Language (Optional)
+      selector:
+        text:
+    max_audio_transcriptions:
+      name: Max New Audio Transcriptions per Call
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 15
 
 mark_chat_read:
   name: Mark Chat as Read

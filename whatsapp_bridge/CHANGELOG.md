@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.11.0 — Chunked Long-Audio STT, SQLite Transcript Cache & 1-Click Card Transcription
+- **Chunked Long-Audio STT (`assist_bridge.py`):** Automatically splits voice notes longer than 25 seconds into 20-second 16kHz mono PCM chunks (up to 6 minutes) before streaming to Home Assistant STT (such as local `stt.faster_whisper`), eliminating Wyoming timeouts on long voice notes. Auto-selects local Whisper when `stt_entity` is omitted.
+- **SQLite Transcript Cache (`meta_store.go`, `chats.go`, `main.go`, `api.py`):** Added `transcript` column to `messages` (auto-migrated), `GET/POST /api/messages/{id}/transcript`, searchable `transcript` in `GET /api/messages/recent`, and automatic caching on `whatsapp_studio.transcribe_audio` so subsequent AI Inbox summaries run in 0 ms.
+- **On-Demand Audio Transcription in AI Inbox (`services.py`, `services.yaml`):** `whatsapp_studio.get_recent_messages` and `get_chat_messages` now accept optional `transcribe_audio`, `stt_entity`, `language`, and `max_audio_transcriptions` (capped 1–15), gracefully tagging noisy/music-only clips as `[audio sin voz reconocible]`.
+- **1-Click `📝 Transcribir` Button in Lovelace Card (`whatsapp-studio-chat-card.js`, `websocket_api.py`):** Added `whatsapp_studio/transcribe_audio` WebSocket command and inline transcript rendering + 1-click transcribe button on voice-note bubbles directly in the Home Assistant dashboard.
+
 ## 2.10.1 — Smart Speaker Volume Boost & Restore + Ingress Status Fix
 - **Smart Speaker Volume Boost & Restore (`speaker_bridge.py`, `services.py`, `services.yaml`, `whatsapp_intercom_announce.yaml`):**
   - `whatsapp_studio.announce` now accepts `min_volume_level` (default `0.55`, set `0` to disable auto-boost) and `restore_volume` (default `true`).

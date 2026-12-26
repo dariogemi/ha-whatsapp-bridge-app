@@ -815,3 +815,67 @@ func (m *BridgeManager) handleMediaByID(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Cache-Control", "private, max-age=3600")
 	http.ServeContent(w, r, fname, time.Time{}, bytes.NewReader(data))
 }
+
+func (m *BridgeManager) handleMessageByID(w http.ResponseWriter, r *http.Request) {
+	if !m.checkAPIKey(r, false) {
+		writeJSON(w, http.StatusUnauthorized, map[string]interface{}{"ok": false, "details": "Invalid or missing API Key"})
+		return
+	}
+	trimmed := strings.TrimPrefix(r.URL.Path, "/api/messages/")
+	parts := strings.Split(strings.Trim(trimmed, "/"), "/")
+	if len(parts) != 2 || parts[1] != "transcript" {
+		writeJSON(w, http.StatusNotFound, map[string]interface{}{"ok": false, "details": "unsupported message endpoint"})
+		return
+	}
+	msgID, err := url.PathUnescape(parts[0])
+	if err != nil {
+		msgID = parts[0]
+	}
+	msgID = strings.TrimSpace(msgID)
+	if msgID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "message_id is required"})
+		return
+	}
+
+	switch r.Method {
+	case http.MethodGet:
+		tr, gerr := m.meta.GetMessageTranscript(m.AccountID(), msgID)
+		if gerr != nil {
+			if gerr == sql.ErrNoRows {
+				writeJSON(w, http.StatusNotFound, map[string]interface{}{"ok": false, "details": "message not found"})
+				return
+			}
+			writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"ok": false, "details": gerr.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"ok":         true,
+			"message_id": msgID,
+			"transcript": tr,
+			"cached":     strings.TrimSpace(tr) != "",
+		})
+	case http.MethodPost, http.MethodPut, http.MethodPatch:
+		var req struct {
+			Transcript string `json:"transcript"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]interface{}{"ok": false, "details": "Invalid JSON body"})
+			return
+		}
+		clean := strings.TrimSpace(req.Transcript)
+		if len(clean) > 32000 {
+			clean = clean[:32000]
+		}
+		if err := m.meta.SetMessageTranscript(m.AccountID(), msgID, clean); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]interface{}{"ok": false, "details": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"ok":         true,
+			"message_id": msgID,
+			"transcript": clean,
+		})
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}

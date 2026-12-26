@@ -1393,3 +1393,72 @@ func TestAIInboxRecentMessagesAndAIExclude(t *testing.T) {
 	}
 }
 
+func TestMessageTranscriptCacheEndpoint(t *testing.T) {
+	dir := t.TempDir()
+	meta, err := OpenMetaStore(filepath.Join(dir, "meta.db"))
+	if err != nil {
+		t.Fatalf("open meta: %v", err)
+	}
+	defer meta.Close()
+
+	cfg := defaultConfig()
+	mgr := NewBridgeManager(cfg, "", false, dir, meta)
+	defer mgr.Close()
+	mux := mgr.buildMux()
+
+	chatJID := "59899111222@s.whatsapp.net"
+	now := time.Now().Unix()
+	_ = meta.UpsertChatMeta(StoredChat{
+		AccountID: defaultAccountID,
+		ChatJID:   chatJID,
+		Name:      "Contacto Test",
+		LastTS:    now - 60,
+	})
+	_ = meta.UpsertChatMessage(StoredChatMessage{
+		AccountID:     defaultAccountID,
+		MessageID:     "AUDIO_TR_1",
+		ChatJID:       chatJID,
+		ChatName:      "Contacto Test",
+		Sender:        "59899111222",
+		SenderName:    "Contacto Test",
+		MsgType:       "audio",
+		Timestamp:     now - 60,
+		HasMedia:      true,
+		MediaMimetype: "audio/ogg",
+	})
+
+	// Initially uncached
+	wGet0 := httptest.NewRecorder()
+	mux.ServeHTTP(wGet0, httptest.NewRequest(http.MethodGet, "/api/messages/AUDIO_TR_1/transcript", nil))
+	if wGet0.Code != http.StatusOK {
+		t.Fatalf("expected 200 on initial GET transcript, got %d: %s", wGet0.Code, wGet0.Body.String())
+	}
+	if strings.Contains(wGet0.Body.String(), `"cached":true`) {
+		t.Fatalf("expected cached=false initially, got %s", wGet0.Body.String())
+	}
+
+	// Save transcript via POST
+	wPost := httptest.NewRecorder()
+	mux.ServeHTTP(wPost, httptest.NewRequest(http.MethodPost, "/api/messages/AUDIO_TR_1/transcript", bytes.NewBufferString(`{"transcript":"Hola, llegamos a las ocho"}`)))
+	if wPost.Code != http.StatusOK {
+		t.Fatalf("expected 200 on POST transcript, got %d: %s", wPost.Code, wPost.Body.String())
+	}
+
+	// GET returns cached=true
+	wGet1 := httptest.NewRecorder()
+	mux.ServeHTTP(wGet1, httptest.NewRequest(http.MethodGet, "/api/messages/AUDIO_TR_1/transcript", nil))
+	if wGet1.Code != http.StatusOK || !strings.Contains(wGet1.Body.String(), "Hola, llegamos a las ocho") || !strings.Contains(wGet1.Body.String(), `"cached":true`) {
+		t.Fatalf("expected cached transcript, got %d: %s", wGet1.Code, wGet1.Body.String())
+	}
+
+	// ListChatMessages & ListRecentMessages both include transcript and match query on transcript
+	chatMsgs, err := meta.ListChatMessages(defaultAccountID, chatJID, 10, 0)
+	if err != nil || len(chatMsgs) != 1 || chatMsgs[0].Transcript != "Hola, llegamos a las ocho" {
+		t.Fatalf("expected transcript in ListChatMessages, got err=%v msgs=%+v", err, chatMsgs)
+	}
+	recentMsgs, err := meta.ListRecentMessages(defaultAccountID, RecentMessagesFilter{SinceHours: 24, Query: "ocho", Limit: 10})
+	if err != nil || len(recentMsgs) != 1 || recentMsgs[0].Transcript != "Hola, llegamos a las ocho" {
+		t.Fatalf("expected transcript searchable in ListRecentMessages, got err=%v msgs=%+v", err, recentMsgs)
+	}
+}
+

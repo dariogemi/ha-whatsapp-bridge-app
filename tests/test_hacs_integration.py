@@ -94,7 +94,7 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertTrue(data["config_flow"])
         self.assertEqual(data["requirements"], [])
         self.assertEqual(data["iot_class"], "local_push")
-        self.assertEqual(data["version"], "2.10.1")
+        self.assertEqual(data["version"], "2.11.0")
         self.assertIn("messaging_notifications.chat_apps", data.get("categories", []))
         self.assertEqual(data.get("dependencies"), ["frontend", "http", "websocket_api"])
 
@@ -1430,6 +1430,86 @@ class TestClientAPIAndAssistBridge(unittest.TestCase):
                 self.assertEqual(self.speaker._get_volume_leases(fake_hass), {})
 
         asyncio.run(_scenario())
+
+    def test_chunked_audio_transcription_and_inbox_cache(self) -> None:
+        from unittest.mock import patch
+
+        # 1. split_pcm_into_chunks: short <=25s stays 1 chunk; 50s splits into 3 chunks (20s + 20s + 10s)
+        short_pcm = b"\x01\x02" * (16000 * 15)
+        self.assertEqual(len(self.assist.split_pcm_into_chunks(short_pcm)), 1)
+        long_pcm = b"\x01\x02" * (16000 * 50)
+        chunks = self.assist.split_pcm_into_chunks(long_pcm)
+        self.assertEqual(len(chunks), 3)
+        self.assertEqual(sum(len(c) for c in chunks), len(long_pcm))
+
+        # 2. resolve_default_stt_entity prefers stt.faster_whisper
+        fake_states = types.SimpleNamespace(
+            async_entity_ids=lambda domain: ["stt.home_assistant_cloud", "stt.faster_whisper"]
+        )
+        fake_hass = types.SimpleNamespace(
+            states=fake_states,
+            config=types.SimpleNamespace(language="es"),
+        )
+        self.assertEqual(self.assist.resolve_default_stt_entity(fake_hass, ""), "stt.faster_whisper")
+
+        # 3. async_enrich_messages_with_transcripts uses cache, caps fresh transcriptions, marks unintelligible
+        class _FakeClient:
+            def __init__(self):
+                self.saved: dict[str, str] = {}
+                self.cached: dict[str, str] = {"AUD_CACHED": "Texto ya guardado"}
+
+            async def async_get_message_transcript(self, mid: str):
+                tr = self.cached.get(mid, "")
+                return {"ok": True, "message_id": mid, "transcript": tr, "cached": bool(tr)}
+
+            async def async_set_message_transcript(self, mid: str, tr: str):
+                self.saved[mid] = tr
+                self.cached[mid] = tr
+                return {"ok": True, "message_id": mid, "transcript": tr}
+
+        client = _FakeClient()
+        coord = types.SimpleNamespace(hass=fake_hass, client=client)
+
+        calls: list[str] = []
+
+        async def _fake_transcribe(hass, coord_arg, **kwargs):
+            mid = kwargs["message_id"]
+            calls.append(mid)
+            if mid == "AUD_CACHED":
+                return {"ok": True, "text": "Texto ya guardado", "cached": True}
+            if mid == "AUD_1":
+                return {"ok": True, "text": "Hola llegamos pronto", "cached": False}
+            if mid == "AUD_NOISE":
+                return {"ok": False, "text": "", "cached": False, "unintelligible": True, "error": "No speech recognized"}
+            return {"ok": True, "text": "Tercero", "cached": False}
+
+        msgs = [
+            {"message_id": "TXT_1", "msg_type": "text", "body": "Hola", "has_media": False},
+            {"message_id": "AUD_PRE", "msg_type": "audio", "body": "", "media_available": True, "transcript": "Ya en SQLite"},
+            {"message_id": "AUD_CACHED", "msg_type": "audio", "body": "", "media_available": True},
+            {"message_id": "AUD_1", "msg_type": "audio", "body": "", "media_available": True},
+            {"message_id": "AUD_NOISE", "msg_type": "audio", "body": "", "media_available": True},
+            {"message_id": "AUD_OVER_CAP", "msg_type": "audio", "body": "", "media_available": True},
+        ]
+
+        with patch.object(self.assist, "async_transcribe_whatsapp_audio", side_effect=_fake_transcribe):
+            enriched, fresh = asyncio.run(
+                self.assist.async_enrich_messages_with_transcripts(
+                    fake_hass,
+                    coord,
+                    msgs,
+                    transcribe_audio=True,
+                    max_audio_transcriptions=2,
+                )
+            )
+        self.assertEqual(fresh, 2)
+        by_id = {m["message_id"]: m for m in enriched}
+        self.assertEqual(by_id["AUD_PRE"]["transcript"], "Ya en SQLite")
+        self.assertEqual(by_id["AUD_CACHED"]["transcript"], "Texto ya guardado")
+        self.assertEqual(by_id["AUD_1"]["transcript"], "Hola llegamos pronto")
+        self.assertEqual(by_id["AUD_NOISE"]["transcript"], self.assist.UNINTELLIGIBLE_AUDIO_MARKER)
+        self.assertEqual(client.saved.get("AUD_NOISE"), self.assist.UNINTELLIGIBLE_AUDIO_MARKER)
+        self.assertNotIn("AUD_OVER_CAP", calls)
 
 
 if __name__ == "__main__":

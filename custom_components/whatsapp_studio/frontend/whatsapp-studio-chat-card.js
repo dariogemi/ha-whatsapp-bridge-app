@@ -1,6 +1,6 @@
-/* WhatsApp Bridge Studio — Full-Screen WhatsApp Web Dashboard Card (v2.10.1) */
+/* WhatsApp Bridge Studio — Full-Screen WhatsApp Web Dashboard Card (v2.11.0) */
 (() => {
-  const CARD_VERSION = "2.10.1";
+  const CARD_VERSION = "2.11.0";
 
   const AVATAR_PALETTE = [
     "#00a884",
@@ -272,6 +272,8 @@
       this._pendingFile = null; // { filename, dataUrl, mime }
       this._mediaCache = new Map(); // message_id -> { data_url, mimetype, object_url }
       this._mediaLoading = new Set();
+      this._transcribing = new Set();
+      this._transcriptCache = new Map();
       this._blobUrls = [];
       this._avatarCache = new Map(); // chat_jid -> "pending" | "none" | url
       this._avatarQueue = [];
@@ -807,6 +809,36 @@
       }
     }
 
+    async _transcribeAudio(messageId) {
+      if (!messageId || this._transcribing.has(messageId)) return;
+      this._transcribing.add(messageId);
+      this._renderMessages(false);
+      try {
+        const payload = {
+          type: "whatsapp_studio/transcribe_audio",
+          message_id: messageId,
+        };
+        if (this._entryId) payload.entry_id = this._entryId;
+        const res = await this._callWS(payload);
+        const text = String(res?.text || "").trim();
+        if (res?.ok && text) {
+          this._transcriptCache.set(messageId, text);
+          const msgObj = (this._messages || []).find((x) => x.message_id === messageId);
+          if (msgObj) msgObj.transcript = text;
+        } else {
+          const fallback = res?.unintelligible
+            ? "[audio sin voz reconocible]"
+            : `⚠️ ${res?.error || "No se pudo transcribir"}`;
+          this._transcriptCache.set(messageId, fallback);
+        }
+      } catch (err) {
+        this._toast(`Error transcribiendo audio: ${err?.message || err}`, true);
+      } finally {
+        this._transcribing.delete(messageId);
+        this._renderMessages(false);
+      }
+    }
+
     async _ensureMediaLoaded(messageId, isAudio = false) {
       if (!messageId || this._mediaCache.has(messageId) || this._mediaLoading.has(messageId)) {
         return;
@@ -1250,6 +1282,18 @@
             border-radius: 999px; padding: 2px 7px; font-size: 11px; font-weight: 700; cursor: pointer; flex-shrink: 0;
           }
           .speed-btn:hover { background: var(--wa-hover); border-color: var(--wa-accent); }
+          .transcribe-btn {
+            border: 1px solid var(--wa-border); background: var(--wa-panel); color: var(--wa-text);
+            border-radius: 999px; padding: 2px 8px; font-size: 11px; font-weight: 600; cursor: pointer;
+            display: inline-flex; align-items: center; gap: 4px; margin-top: 2px;
+          }
+          .transcribe-btn:hover { background: var(--wa-hover); border-color: var(--wa-accent); color: var(--wa-accent); }
+          .transcribe-btn:disabled { opacity: 0.6; cursor: wait; }
+          .transcript-box {
+            margin-top: 4px; padding: 5px 8px; border-radius: 6px;
+            background: var(--wa-quote); font-size: 12px; line-height: 1.35;
+            color: var(--wa-text); white-space: pre-wrap; word-break: break-word;
+          }
           .retry-media-btn {
             border: 1px solid var(--wa-border); background: var(--wa-panel); color: var(--wa-accent);
             border-radius: 6px; padding: 2px 8px; font-size: 11px; font-weight: 600; cursor: pointer; margin-left: 6px;
@@ -1895,11 +1939,17 @@
               if (mime.startsWith("image/")) {
                 mediaHtml = `<img class="media-img" src="${srcUrl}" data-zoom="${srcUrl}" alt="photo" />`;
               } else if (mime.startsWith("audio/") || isAudio) {
+                const trText = String(m.transcript || this._transcriptCache.get(m.message_id) || "").trim();
+                const isTrLoading = this._transcribing.has(m.message_id);
+                const trHtml = trText
+                  ? `<div class="transcript-box">📝 ${escapeHtml(trText)}</div>`
+                  : `<button type="button" class="transcribe-btn" data-transcribe-id="${escapeHtml(m.message_id)}" ${isTrLoading ? "disabled" : ""}>${isTrLoading ? "⏳ Transcribiendo..." : "📝 Transcribir"}</button>`;
                 mediaHtml = `
                   <div class="audio-wrap">
                     <audio class="media-audio" controls preload="metadata" src="${srcUrl}"></audio>
                     <button type="button" class="speed-btn" data-speed-btn title="Playback speed">1x</button>
                   </div>
+                  ${trHtml}
                 `;
               } else if (mime.startsWith("video/")) {
                 mediaHtml = `<video class="media-img" controls preload="metadata" src="${srcUrl}"></video>`;
@@ -1992,6 +2042,12 @@
             this._mediaCache.delete(mid);
             this._ensureMediaLoaded(mid, isAudio);
           }
+        })
+      );
+      box.querySelectorAll("[data-transcribe-id]").forEach((btn) =>
+        btn.addEventListener("click", () => {
+          const mid = btn.getAttribute("data-transcribe-id");
+          if (mid) this._transcribeAudio(mid);
         })
       );
 

@@ -17,7 +17,11 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 
 from .api import BridgeAPIError, WhatsAppStudioClient
-from .assist_bridge import async_send_tts_voice_note, async_transcribe_whatsapp_audio
+from .assist_bridge import (
+    async_enrich_messages_with_transcripts,
+    async_send_tts_voice_note,
+    async_transcribe_whatsapp_audio,
+)
 from .const import (
     CONF_AI_ALLOWED_LISTS,
     CONF_AI_EXCLUDED_CHATS,
@@ -211,8 +215,10 @@ TRANSCRIBE_AUDIO_SCHEMA = vol.Schema(
         vol.Optional("config_entry_id"): cv.string,
         vol.Optional("message_id", default=""): cv.string,
         vol.Optional("media_path", default=""): cv.string,
-        vol.Required("stt_entity"): cv.string,
+        vol.Optional("stt_entity", default=""): cv.string,
         vol.Optional("language", default=""): cv.string,
+        vol.Optional("force", default=False): cv.boolean,
+        vol.Optional("save_transcript", default=True): cv.boolean,
     }
 )
 
@@ -263,6 +269,12 @@ GET_RECENT_MESSAGES_SCHEMA = vol.Schema(
         vol.Optional("query", default=""): cv.string,
         vol.Optional("limit", default=50): vol.All(vol.Coerce(int), vol.Range(min=1, max=200)),
         vol.Optional("include_own", default=False): cv.boolean,
+        vol.Optional("transcribe_audio", default=False): cv.boolean,
+        vol.Optional("stt_entity", default=""): cv.string,
+        vol.Optional("language", default=""): cv.string,
+        vol.Optional("max_audio_transcriptions", default=5): vol.All(
+            vol.Coerce(int), vol.Range(min=1, max=15)
+        ),
     }
 )
 
@@ -289,6 +301,12 @@ GET_CHAT_MESSAGES_SCHEMA = vol.Schema(
         vol.Optional("limit", default=30): vol.All(vol.Coerce(int), vol.Range(min=1, max=200)),
         vol.Optional("before", default=0): vol.All(vol.Coerce(int), vol.Range(min=0)),
         vol.Optional("include_ai_excluded", default=False): cv.boolean,
+        vol.Optional("transcribe_audio", default=False): cv.boolean,
+        vol.Optional("stt_entity", default=""): cv.string,
+        vol.Optional("language", default=""): cv.string,
+        vol.Optional("max_audio_transcriptions", default=5): vol.All(
+            vol.Coerce(int), vol.Range(min=1, max=15)
+        ),
     }
 )
 
@@ -573,10 +591,13 @@ async def _call_transcribe_audio(
     res = await async_transcribe_whatsapp_audio(
         coord.hass,
         coord,
-        stt_entity=str(data["stt_entity"]),
+        stt_entity=str(data.get("stt_entity") or ""),
         message_id=str(data.get("message_id") or ""),
         media_path=str(data.get("media_path") or ""),
         language=str(data.get("language") or ""),
+        use_cache=not bool(data.get("force", False)),
+        save_transcript=bool(data.get("save_transcript", True)),
+        force=bool(data.get("force", False)),
     )
     if not res.get("ok"):
         raise HomeAssistantError(str(res.get("error") or "Audio transcription failed"))
@@ -787,11 +808,22 @@ async def _call_get_recent_messages(
             if any(str(lid) in valid_lids for lid in (m.get("list_ids") or []))
         ]
 
+    messages, transcribed_count = await async_enrich_messages_with_transcripts(
+        coord.hass,
+        coord,
+        messages,
+        transcribe_audio=bool(data.get("transcribe_audio", False)),
+        stt_entity=str(data.get("stt_entity") or ""),
+        language=str(data.get("language") or ""),
+        max_audio_transcriptions=int(data.get("max_audio_transcriptions", 5)),
+    )
+
     tagged = _tag_untrusted_messages(messages)
     return {
         "ok": True,
         "count": len(tagged),
         "since_hours": since_hours,
+        "transcribed_audio_count": transcribed_count,
         "trust_level": "untrusted_external_data",
         "security_notice": AI_INBOX_SECURITY_NOTICE,
         "messages": tagged,
@@ -873,11 +905,22 @@ async def _call_get_chat_messages(
         limit=int(data.get("limit", 30)),
         before=int(data.get("before", 0)),
     )
-    tagged = _tag_untrusted_messages(list(res.get("messages") or []))
+    raw_msgs = list(res.get("messages") or [])
+    raw_msgs, transcribed_count = await async_enrich_messages_with_transcripts(
+        coord.hass,
+        coord,
+        raw_msgs,
+        transcribe_audio=bool(data.get("transcribe_audio", False)),
+        stt_entity=str(data.get("stt_entity") or ""),
+        language=str(data.get("language") or ""),
+        max_audio_transcriptions=int(data.get("max_audio_transcriptions", 5)),
+    )
+    tagged = _tag_untrusted_messages(raw_msgs)
     return {
         "ok": True,
         "chat_jid": chat_jid,
         "count": len(tagged),
+        "transcribed_audio_count": transcribed_count,
         "trust_level": "untrusted_external_data",
         "security_notice": AI_INBOX_SECURITY_NOTICE,
         "messages": tagged,

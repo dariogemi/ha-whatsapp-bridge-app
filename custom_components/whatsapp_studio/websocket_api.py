@@ -10,6 +10,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
 from .api import BridgeAPIError
+from .assist_bridge import async_transcribe_whatsapp_audio
 from .const import DOMAIN
 from .coordinator import WhatsAppStudioCoordinator
 
@@ -50,6 +51,7 @@ def async_register_websocket_api(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_get_media)
     websocket_api.async_register_command(hass, ws_get_avatar)
     websocket_api.async_register_command(hass, ws_bulk_chats)
+    websocket_api.async_register_command(hass, ws_transcribe_audio)
 
 
 @websocket_api.websocket_command(
@@ -459,3 +461,39 @@ async def ws_bulk_chats(
         connection.send_result(msg["id"], res)
     except BridgeAPIError as err:
         connection.send_error(msg["id"], "bridge_error", str(err))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "whatsapp_studio/transcribe_audio",
+        vol.Optional("entry_id"): str,
+        vol.Required("message_id"): str,
+        vol.Optional("stt_entity", default=""): str,
+        vol.Optional("language", default=""): str,
+        vol.Optional("force", default=False): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_transcribe_audio(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    coord = _resolve_coord(hass, msg.get("entry_id"))
+    if coord is None:
+        connection.send_error(msg["id"], "not_found", "No WhatsApp Bridge Studio instance configured.")
+        return
+    try:
+        res = await async_transcribe_whatsapp_audio(
+            hass,
+            coord,
+            stt_entity=str(msg.get("stt_entity") or ""),
+            message_id=str(msg["message_id"]),
+            language=str(msg.get("language") or ""),
+            use_cache=not bool(msg.get("force", False)),
+            save_transcript=True,
+            force=bool(msg.get("force", False)),
+        )
+        connection.send_result(msg["id"], res)
+    except Exception as err:
+        connection.send_error(msg["id"], "transcribe_error", str(err))

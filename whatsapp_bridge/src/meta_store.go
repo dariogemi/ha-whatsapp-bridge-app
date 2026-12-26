@@ -78,6 +78,7 @@ type StoredChatMessage struct {
 	MediaFilename string            `json:"media_filename,omitempty"`
 	MediaMimetype string            `json:"media_mimetype,omitempty"`
 	MediaMetaJSON string            `json:"-"`
+	Transcript    string            `json:"transcript,omitempty"`
 	ReplyToID     string            `json:"reply_to_id,omitempty"`
 	Reactions     map[string]string `json:"reactions,omitempty"`
 	ChatName      string            `json:"-"`
@@ -178,6 +179,7 @@ func OpenMetaStore(dbPath string) (*MetaStore, error) {
 		media_filename TEXT NOT NULL DEFAULT '',
 		media_mimetype TEXT NOT NULL DEFAULT '',
 		media_meta_json TEXT NOT NULL DEFAULT '',
+		transcript TEXT NOT NULL DEFAULT '',
 		reply_to_id TEXT NOT NULL DEFAULT '',
 		reactions_json TEXT NOT NULL DEFAULT '{}',
 		UNIQUE(account_id, message_id)
@@ -202,6 +204,7 @@ func OpenMetaStore(dbPath string) (*MetaStore, error) {
 		`ALTER TABLE chats ADD COLUMN marked_unread INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE chats ADD COLUMN ai_excluded INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE messages ADD COLUMN media_meta_json TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE messages ADD COLUMN transcript TEXT NOT NULL DEFAULT ''`,
 		`UPDATE chats SET last_ts = last_ts / 1000 WHERE last_ts > 1000000000000`,
 		`UPDATE chats SET pinned_at = pinned_at / 1000 WHERE pinned_at > 1000000000000`,
 		`DELETE FROM chats WHERE last_ts = 0 AND last_message = '' AND pinned = 0 AND archived = 0 AND unread_count = 0 AND marked_unread = 0 AND is_group = 0 AND is_channel = 0 AND NOT EXISTS (SELECT 1 FROM chat_list_members clm WHERE clm.account_id = chats.account_id AND clm.chat_jid = chats.chat_jid)`,
@@ -1276,7 +1279,7 @@ func (s *MetaStore) ListChatMessages(accountID, chatJID string, limit int, befor
 		rows, err = s.db.Query(
 			`SELECT id, account_id, message_id, chat_jid, sender, sender_name, body, msg_type,
 			        from_me, timestamp, has_media, media_path, media_filename, media_mimetype,
-			        COALESCE(media_meta_json, ''), reply_to_id, reactions_json
+			        COALESCE(media_meta_json, ''), COALESCE(transcript, ''), reply_to_id, reactions_json
 			 FROM messages WHERE account_id = ? AND chat_jid = ? AND timestamp < ?
 			 ORDER BY timestamp DESC, id DESC LIMIT ?`,
 			accID, chatJID, beforeTS, limit,
@@ -1285,7 +1288,7 @@ func (s *MetaStore) ListChatMessages(accountID, chatJID string, limit int, befor
 		rows, err = s.db.Query(
 			`SELECT id, account_id, message_id, chat_jid, sender, sender_name, body, msg_type,
 			        from_me, timestamp, has_media, media_path, media_filename, media_mimetype,
-			        COALESCE(media_meta_json, ''), reply_to_id, reactions_json
+			        COALESCE(media_meta_json, ''), COALESCE(transcript, ''), reply_to_id, reactions_json
 			 FROM messages WHERE account_id = ? AND chat_jid = ?
 			 ORDER BY timestamp DESC, id DESC LIMIT ?`,
 			accID, chatJID, limit,
@@ -1304,7 +1307,7 @@ func (s *MetaStore) ListChatMessages(accountID, chatJID string, limit int, befor
 		if err := rows.Scan(
 			&m.ID, &m.AccountID, &m.MessageID, &m.ChatJID, &m.Sender, &m.SenderName,
 			&m.Body, &m.MsgType, &fromMe, &m.Timestamp, &hasMedia, &m.MediaPath,
-			&m.MediaFilename, &m.MediaMimetype, &metaJSON, &m.ReplyToID, &reactRaw,
+			&m.MediaFilename, &m.MediaMimetype, &metaJSON, &m.Transcript, &m.ReplyToID, &reactRaw,
 		); err == nil {
 			m.FromMe = fromMe == 1
 			m.HasMedia = hasMedia == 1
@@ -1363,6 +1366,31 @@ func (s *MetaStore) GetMessageMedia(accountID, messageID string) (string, string
 	return p, fname, mtype, err
 }
 
+func (s *MetaStore) GetMessageTranscript(accountID, messageID string) (string, error) {
+	if s == nil || s.db == nil || strings.TrimSpace(messageID) == "" {
+		return "", sql.ErrNoRows
+	}
+	accID := normalizeAccountID(accountID)
+	var tr string
+	err := s.db.QueryRow(
+		`SELECT COALESCE(transcript, '') FROM messages WHERE account_id = ? AND message_id = ?`,
+		accID, strings.TrimSpace(messageID),
+	).Scan(&tr)
+	return tr, err
+}
+
+func (s *MetaStore) SetMessageTranscript(accountID, messageID, transcript string) error {
+	if s == nil || s.db == nil || strings.TrimSpace(messageID) == "" {
+		return nil
+	}
+	accID := normalizeAccountID(accountID)
+	_, err := s.db.Exec(
+		`UPDATE messages SET transcript = ? WHERE account_id = ? AND message_id = ?`,
+		strings.TrimSpace(transcript), accID, strings.TrimSpace(messageID),
+	)
+	return err
+}
+
 type RecentMessageItem struct {
 	ID              int64             `json:"id"`
 	AccountID       string            `json:"account_id"`
@@ -1386,6 +1414,7 @@ type RecentMessageItem struct {
 	MediaAvailable  bool              `json:"media_available"`
 	MediaFilename   string            `json:"media_filename,omitempty"`
 	MediaMimetype   string            `json:"media_mimetype,omitempty"`
+	Transcript      string            `json:"transcript,omitempty"`
 	ReplyToID       string            `json:"reply_to_id,omitempty"`
 	Reactions       map[string]string `json:"reactions,omitempty"`
 }
@@ -1451,8 +1480,8 @@ func (s *MetaStore) ListRecentMessages(accountID string, f RecentMessagesFilter)
 	}
 	if q := strings.TrimSpace(f.Query); q != "" {
 		like := "%" + strings.ToLower(q) + "%"
-		clauses = append(clauses, "(LOWER(m.body) LIKE ? OR LOWER(m.sender_name) LIKE ? OR LOWER(c.name) LIKE ? OR LOWER(m.chat_jid) LIKE ?)")
-		args = append(args, like, like, like, like)
+		clauses = append(clauses, "(LOWER(m.body) LIKE ? OR LOWER(COALESCE(m.transcript, '')) LIKE ? OR LOWER(m.sender_name) LIKE ? OR LOWER(c.name) LIKE ? OR LOWER(m.chat_jid) LIKE ?)")
+		args = append(args, like, like, like, like, like)
 	}
 
 	excludedSet := make(map[string]bool, len(f.ExcludedChatJIDs))
@@ -1476,7 +1505,7 @@ func (s *MetaStore) ListRecentMessages(accountID string, f RecentMessagesFilter)
 	                  COALESCE(c.mute_end_time, 0), COALESCE(c.ai_excluded, 0),
 	                  m.sender, m.sender_name, m.body, m.msg_type, m.from_me, m.timestamp,
 	                  m.has_media, m.media_path, m.media_filename, m.media_mimetype,
-	                  COALESCE(m.media_meta_json, ''), m.reply_to_id, m.reactions_json
+	                  COALESCE(m.media_meta_json, ''), COALESCE(m.transcript, ''), m.reply_to_id, m.reactions_json
 	           FROM messages m
 	           JOIN chats c ON c.account_id = m.account_id AND c.chat_jid = m.chat_jid
 	           WHERE ` + strings.Join(clauses, " AND ") + `
@@ -1500,7 +1529,7 @@ func (s *MetaStore) ListRecentMessages(accountID string, f RecentMessagesFilter)
 			&isGrp, &isCh, &it.ChatUnreadCount, &arch, &muteEnd, &aiExcl,
 			&it.Sender, &it.SenderName, &it.Body, &it.MsgType, &fromMe, &it.Timestamp,
 			&hasMedia, &mediaPath, &it.MediaFilename, &it.MediaMimetype,
-			&metaJSON, &it.ReplyToID, &reactRaw,
+			&metaJSON, &it.Transcript, &it.ReplyToID, &reactRaw,
 		); err != nil {
 			continue
 		}
