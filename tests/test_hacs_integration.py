@@ -94,7 +94,7 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertTrue(data["config_flow"])
         self.assertEqual(data["requirements"], [])
         self.assertEqual(data["iot_class"], "local_push")
-        self.assertEqual(data["version"], "2.11.0")
+        self.assertEqual(data["version"], "2.12.0")
         self.assertIn("messaging_notifications.chat_apps", data.get("categories", []))
         self.assertEqual(data.get("dependencies"), ["frontend", "http", "websocket_api"])
 
@@ -708,7 +708,7 @@ class TestClientAPIAndAssistBridge(unittest.TestCase):
         out_res = asyncio.run(
             client.async_send_message(
                 {
-                    "recipient": "120363431290117978@g.us",
+                    "recipient": "120363012345678901@g.us",
                     "media_base64": "AQID",
                     "filename": "wa_studio_tts_1.mp3",
                 }

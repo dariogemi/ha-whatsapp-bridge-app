@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.12.0 — Native Group Join & Leave Events (`whatsapp_studio_group_join` / `_leave`)
+- **Group Membership Events in Go (`inbound.go`, `main.go`):** Handles `whatsmeow` `*events.GroupInfo` (`Join` and `Leave`), resolves `@lid` to phone numbers and contact display names, and emits `group_join` / `group_leave` envelopes with `group_jid`, `group_id`, `group_name`, `participants`, `phones`, `participant_names`, `mentions`, `reason`, `actor`, and `timestamp`.
+- **Native Home Assistant Events (`const.py`, `coordinator.py`):** Fires `whatsapp_studio_group_join` and `whatsapp_studio_group_leave` on the Home Assistant event bus so users can build instant automated welcome/goodbye messages with `@mentions` and media.
+
 ## 2.11.0 — Chunked Long-Audio STT, SQLite Transcript Cache & 1-Click Card Transcription
 - **Chunked Long-Audio STT (`assist_bridge.py`):** Automatically splits voice notes longer than 25 seconds into 20-second 16kHz mono PCM chunks (up to 6 minutes) before streaming to Home Assistant STT (such as local `stt.faster_whisper`), eliminating Wyoming timeouts on long voice notes. Auto-selects local Whisper when `stt_entity` is omitted.
 - **SQLite Transcript Cache (`meta_store.go`, `chats.go`, `main.go`, `api.py`):** Added `transcript` column to `messages` (auto-migrated), `GET/POST /api/messages/{id}/transcript`, searchable `transcript` in `GET /api/messages/recent`, and automatic caching on `whatsapp_studio.transcribe_audio` so subsequent AI Inbox summaries run in 0 ms.

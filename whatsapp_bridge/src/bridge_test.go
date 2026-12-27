@@ -1462,3 +1462,47 @@ func TestMessageTranscriptCacheEndpoint(t *testing.T) {
 	}
 }
 
+func TestHandleGroupInfoJoinLeaveEvents(t *testing.T) {
+	dir := t.TempDir()
+	meta, err := OpenMetaStore(filepath.Join(dir, "meta.db"))
+	if err != nil {
+		t.Fatalf("open meta: %v", err)
+	}
+	defer meta.Close()
+
+	cfg := defaultConfig()
+	mgr := NewBridgeManager(cfg, "", false, dir, meta)
+	defer mgr.Close()
+
+	groupJID := types.NewJID("120363012345678999", types.GroupServer)
+	mgr.groupsCache = []ChatSummary{{JID: groupJID.String(), Name: "Grupo Demo"}}
+
+	member1 := types.NewJID("59899111222", types.DefaultUserServer)
+	member2 := types.NewJID("59899333444", types.DefaultUserServer)
+	evt := &events.GroupInfo{
+		JID:         groupJID,
+		Timestamp:   time.Now(),
+		Join:       []types.JID{member1},
+		Leave:      []types.JID{member2},
+		JoinReason: "invite",
+	}
+	mgr.handleGroupInfoEvent(nil, evt)
+
+	recent, err := meta.ListRecentEvents(10)
+	if err != nil {
+		t.Fatalf("list recent events: %v", err)
+	}
+	foundJoin, foundLeave := false, false
+	for _, ev := range recent {
+		if ev.EventType == "group_join" && strings.Contains(string(ev.Payload), "59899111222") && strings.Contains(string(ev.Payload), "Grupo Demo") {
+			foundJoin = true
+		}
+		if ev.EventType == "group_leave" && strings.Contains(string(ev.Payload), "59899333444") && strings.Contains(string(ev.Payload), "Grupo Demo") {
+			foundLeave = true
+		}
+	}
+	if !foundJoin || !foundLeave {
+		t.Fatalf("expected both group_join and group_leave events recorded, foundJoin=%v foundLeave=%v events=%+v", foundJoin, foundLeave, recent)
+	}
+}
+

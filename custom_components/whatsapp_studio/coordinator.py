@@ -27,6 +27,8 @@ from .const import (
     DOMAIN,
     EVENT_CHATS_SYNCED,
     EVENT_GROUPS_RECEIVED,
+    EVENT_GROUP_JOIN,
+    EVENT_GROUP_LEAVE,
     EVENT_MESSAGE_RECEIVED,
     EVENT_MESSAGE_SENT,
     EVENT_POLL_VOTE_RECEIVED,
@@ -385,4 +387,20 @@ class WhatsAppStudioCoordinator:
                 "instance": self.entry.title,
             }
             self.hass.bus.async_fire(EVENT_REACTION_RECEIVED, payload)
+            self._notify_listeners()
+        elif ev_type in ("group_join", "group_leave"):
+            names = ", ".join(str(n) for n in (data.get("participant_names") or data.get("participants") or []))
+            self.record_last_event(
+                ev_type,
+                sender=names,
+                chat=str(data.get("group_name") or data.get("group_jid") or ""),
+                content=f"{ev_type}: {names}" if names else ev_type,
+            )
+            payload = {
+                **data,
+                "config_entry_id": self.entry.entry_id,
+                "instance": self.entry.title,
+            }
+            bus_event = EVENT_GROUP_JOIN if ev_type == "group_join" else EVENT_GROUP_LEAVE
+            self.hass.bus.async_fire(bus_event, payload)
             self._notify_listeners()

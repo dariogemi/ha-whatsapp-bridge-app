@@ -574,6 +574,138 @@ func (m *BridgeManager) handleIncomingMessage(cli *whatsmeow.Client, evt *events
 	m.emitInboundEvent("message_received", payload)
 }
 
+func (m *BridgeManager) handleGroupInfoEvent(cli *whatsmeow.Client, evt *events.GroupInfo) {
+	if evt == nil || evt.JID.IsEmpty() {
+		return
+	}
+	if len(evt.Join) == 0 && len(evt.Leave) == 0 {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+
+	groupJID := evt.JID.ToNonAD().String()
+	groupID := evt.JID.User
+	groupName := ""
+
+	m.mu.RLock()
+	for _, g := range m.groupsCache {
+		if g.JID == groupJID && strings.TrimSpace(g.Name) != "" {
+			groupName = strings.TrimSpace(g.Name)
+			break
+		}
+	}
+	m.mu.RUnlock()
+
+	if groupName == "" && cli != nil && cli.IsConnected() {
+		if info, err := cli.GetGroupInfo(ctx, evt.JID); err == nil && info != nil {
+			groupName = strings.TrimSpace(info.Name)
+		}
+	}
+
+	resolveMembers := func(jids []types.JID) (members []string, phones []string, names []string, mentions []string) {
+		seen := make(map[string]bool, len(jids))
+		for _, raw := range jids {
+			if raw.IsEmpty() {
+				continue
+			}
+			norm := raw.ToNonAD()
+			if cli != nil {
+				if mapped := normalizeChatJID(ctx, cli, raw.String(), ""); !mapped.IsEmpty() {
+					norm = mapped.ToNonAD()
+				}
+			}
+			jStr := norm.String()
+			if seen[jStr] {
+				continue
+			}
+			seen[jStr] = true
+			members = append(members, jStr)
+
+			phone := ""
+			if norm.Server == types.DefaultUserServer && norm.User != "" {
+				phone = norm.User
+			}
+			if phone != "" {
+				phones = append(phones, phone)
+				mentions = append(mentions, phone)
+			} else {
+				mentions = append(mentions, jStr)
+			}
+
+			disp := ""
+			if cli != nil && cli.Store != nil && cli.Store.Contacts != nil {
+				if ci, err := cli.Store.Contacts.GetContact(ctx, norm); err == nil && ci.Found {
+					disp = firstNonEmpty(ci.FullName, ci.FirstName, ci.BusinessName, ci.PushName)
+				}
+			}
+			if disp == "" {
+				if phone != "" {
+					disp = phone
+				} else {
+					disp = norm.User
+				}
+			}
+			names = append(names, disp)
+		}
+		return
+	}
+
+	actor := ""
+	if evt.Sender != nil && !evt.Sender.IsEmpty() {
+		actor = evt.Sender.ToNonAD().String()
+	}
+	ts := evt.Timestamp.Unix()
+	if ts <= 0 {
+		ts = time.Now().Unix()
+	}
+
+	if len(evt.Join) > 0 {
+		members, phones, names, mentions := resolveMembers(evt.Join)
+		if len(members) > 0 {
+			payload := map[string]interface{}{
+				"action":            "join",
+				"chat_jid":          groupJID,
+				"group_jid":         groupJID,
+				"group_id":          groupID,
+				"group_name":        groupName,
+				"participants":      members,
+				"phones":            phones,
+				"participant_names": names,
+				"mentions":          mentions,
+				"reason":            strings.TrimSpace(evt.JoinReason),
+				"actor":             actor,
+				"timestamp":         ts,
+			}
+			m.logs.Add("info", fmt.Sprintf("[GROUP_JOIN] group=%s (%s) joined=%v", groupName, groupJID, names))
+			m.emitInboundEvent("group_join", payload)
+		}
+	}
+
+	if len(evt.Leave) > 0 {
+		members, phones, names, mentions := resolveMembers(evt.Leave)
+		if len(members) > 0 {
+			payload := map[string]interface{}{
+				"action":            "leave",
+				"chat_jid":          groupJID,
+				"group_jid":         groupJID,
+				"group_id":          groupID,
+				"group_name":        groupName,
+				"participants":      members,
+				"phones":            phones,
+				"participant_names": names,
+				"mentions":          mentions,
+				"reason":            "",
+				"actor":             actor,
+				"timestamp":         ts,
+			}
+			m.logs.Add("info", fmt.Sprintf("[GROUP_LEAVE] group=%s (%s) left=%v", groupName, groupJID, names))
+			m.emitInboundEvent("group_leave", payload)
+		}
+	}
+}
+
 func (m *BridgeManager) startRetentionLoop(stopCh <-chan struct{}) {
 	runOnce := func() {
 		m.mu.RLock()

@@ -296,6 +296,8 @@ func (m *BridgeManager) attachFreshClient() error {
 			m.handleRawAppStateEvent(client, v)
 		case *events.Picture:
 			go m.invalidateAvatarCache(v.JID.String())
+		case *events.GroupInfo:
+			go m.handleGroupInfoEvent(client, v)
 		}
 	})
 

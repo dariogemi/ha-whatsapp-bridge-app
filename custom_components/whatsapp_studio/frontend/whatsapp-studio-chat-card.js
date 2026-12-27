@@ -1,6 +1,6 @@
-/* WhatsApp Bridge Studio — Full-Screen WhatsApp Web Dashboard Card (v2.11.0) */
+/* WhatsApp Bridge Studio — Full-Screen WhatsApp Web Dashboard Card (v2.12.0) */
 (() => {
-  const CARD_VERSION = "2.11.0";
+  const CARD_VERSION = "2.12.0";
 
   const AVATAR_PALETTE = [
     "#00a884",
