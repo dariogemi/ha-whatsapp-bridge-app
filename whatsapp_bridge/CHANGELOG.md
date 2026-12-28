@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.12.1 — Accurate Unread Counts, Phone Read-Receipt Sync & Ephemeral Message Unwrapping
+- **Phone Read-Receipt Sync (`main.go`, `sync.go`):** Handles `*events.Receipt` (`ReceiptTypeReadSelf`, `ReceiptTypePlayedSelf`, and self `ReceiptTypeRead` / `ReceiptTypePlayed`) so opening and reading a chat on your phone immediately clears `unread_count` in SQLite and updates the dashboard/AI Inbox in real time.
+- **Reply Reset, Duplicate Protection & Authoritative HistorySync (`meta_store.go`):**
+  - Sending a reply (`FromMe: true`, from phone or HA) now resets `unread_count = 0` and `marked_unread = 0`.
+  - Duplicate/redelivered `message_id` packets no longer double-increment `unread_count`.
+  - `HistorySync` (`UpsertChatMeta`) now trusts WhatsApp's authoritative `unread_count` (including `0`) whenever `last_ts >= chats.last_ts`, instead of only ever raising the counter.
+  - `@lid` → phone JID merges (`MergeChatJID`) clear `unread_count` when the latest message is from you.
+- **Protocol Frame Filtering & Ephemeral Message Unwrapping (`inbound.go`, `sync.go`):** Unwraps `EphemeralMessage`, `ViewOnceMessage*`, `DocumentWithCaptionMessage`, and `EditedMessage` to extract real text/media previews, and skips pure `ProtocolMessage` / `SenderKeyDistributionMessage` / empty control frames so they never create phantom `"[text]"` messages or inflate unread counts.
+- **Automatic One-Time Startup Reconciliation (`meta_store.go`):** On upgrade to `2.12.1`, repairs legacy inflated `unread_count` values by resetting `last_from_me = 1` chats to `0` and capping remaining counts to the real incoming messages received after your last reply.
+
 ## 2.12.0 — Native Group Join & Leave Events (`whatsapp_studio_group_join` / `_leave`)
 - **Group Membership Events in Go (`inbound.go`, `main.go`):** Handles `whatsmeow` `*events.GroupInfo` (`Join` and `Leave`), resolves `@lid` to phone numbers and contact display names, and emits `group_join` / `group_leave` envelopes with `group_jid`, `group_id`, `group_name`, `participants`, `phones`, `participant_names`, `mentions`, `reason`, `actor`, and `timestamp`.
 - **Native Home Assistant Events (`const.py`, `coordinator.py`):** Fires `whatsapp_studio_group_join` and `whatsapp_studio_group_leave` on the Home Assistant event bus so users can build instant automated welcome/goodbye messages with `@mentions` and media.

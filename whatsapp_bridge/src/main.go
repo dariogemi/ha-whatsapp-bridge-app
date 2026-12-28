@@ -276,6 +276,8 @@ func (m *BridgeManager) attachFreshClient() error {
 
 		case *events.Message:
 			go m.handleIncomingMessage(client, v)
+		case *events.Receipt:
+			m.handleReceiptEvent(client, v)
 		case *events.HistorySync:
 			go m.handleHistorySync(client, v)
 		case *events.Archive:

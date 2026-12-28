@@ -1506,3 +1506,137 @@ func TestHandleGroupInfoJoinLeaveEvents(t *testing.T) {
 	}
 }
 
+func TestUnreadCountAccuracyReadReceiptsAndReconciliation(t *testing.T) {
+	dir := t.TempDir()
+	meta, err := OpenMetaStore(filepath.Join(dir, "meta.db"))
+	if err != nil {
+		t.Fatalf("open meta: %v", err)
+	}
+	defer meta.Close()
+
+	cfg := defaultConfig()
+	mgr := NewBridgeManager(cfg, "", false, dir, meta)
+	defer mgr.Close()
+
+	chat1 := "59895181346@s.whatsapp.net"
+	chat2 := "59896623576@s.whatsapp.net"
+
+	// 1. Incoming messages increment unread_count, duplicate message_id does NOT double-increment
+	_ = meta.UpsertChatMessage(StoredChatMessage{AccountID: defaultAccountID, MessageID: "M1", ChatJID: chat1, Body: "Hola 1", Timestamp: 1000})
+	_ = meta.UpsertChatMessage(StoredChatMessage{AccountID: defaultAccountID, MessageID: "M1", ChatJID: chat1, Body: "Hola 1", Timestamp: 1000})
+	_ = meta.UpsertChatMessage(StoredChatMessage{AccountID: defaultAccountID, MessageID: "M2", ChatJID: chat1, Body: "Hola 2", Timestamp: 1005})
+
+	getUnread := func(jid string) (int, bool) {
+		chats, _ := meta.ListChats(defaultAccountID, 50)
+		for _, c := range chats {
+			if c.ChatJID == jid {
+				return c.UnreadCount, c.MarkedUnread
+			}
+		}
+		return -1, false
+	}
+	if u, _ := getUnread(chat1); u != 2 {
+		t.Fatalf("expected unread=2 after 2 unique incoming msgs (+1 dup), got %d", u)
+	}
+
+	// 2. Replying (FromMe: true) resets unread_count and marked_unread to 0
+	_ = meta.SetChatReadState(defaultAccountID, chat1, false)
+	_ = meta.UpsertChatMessage(StoredChatMessage{AccountID: defaultAccountID, MessageID: "M3", ChatJID: chat1, Body: "Te respondo", FromMe: true, Timestamp: 1010})
+	if u, mu := getUnread(chat1); u != 0 || mu {
+		t.Fatalf("expected unread=0 & marked_unread=false after FromMe reply, got u=%d mu=%v", u, mu)
+	}
+
+	// 3. HistorySync lowers unread_count when last_ts >= chats.last_ts, preserves newer live unreads otherwise
+	_ = meta.UpsertChatMessage(StoredChatMessage{AccountID: defaultAccountID, MessageID: "M4", ChatJID: chat1, Body: "Nuevo 1", Timestamp: 1020})
+	_ = meta.UpsertChatMessage(StoredChatMessage{AccountID: defaultAccountID, MessageID: "M5", ChatJID: chat1, Body: "Nuevo 2", Timestamp: 1025})
+	// Older HistorySync snapshot (ts 1015 < 1025) must NOT wipe newer live unreads
+	_ = meta.UpsertChatMeta(StoredChat{AccountID: defaultAccountID, ChatJID: chat1, LastTS: 1015, UnreadCount: 0})
+	if u, _ := getUnread(chat1); u != 2 {
+		t.Fatalf("expected older HistorySync not to wipe newer live unread=2, got %d", u)
+	}
+	// Up-to-date HistorySync snapshot (ts 1025 >= 1025) with UnreadCount=0 MUST clear unread
+	_ = meta.UpsertChatMeta(StoredChat{AccountID: defaultAccountID, ChatJID: chat1, LastTS: 1025, UnreadCount: 0})
+	if u, _ := getUnread(chat1); u != 0 {
+		t.Fatalf("expected fresh HistorySync unread=0 to clear unread_count, got %d", u)
+	}
+
+	// 4. Receipt events: ReadSelf, PlayedSelf, and Read (IsFromMe=true) clear unread; other-user Read & Delivered do NOT
+	_ = meta.UpsertChatMessage(StoredChatMessage{AccountID: defaultAccountID, MessageID: "M6", ChatJID: chat1, Body: "Ping", Timestamp: 1030})
+	j1Parsed, _ := types.ParseJID(chat1)
+	// Delivered receipt must NOT clear unread
+	mgr.handleReceiptEvent(nil, &events.Receipt{
+		MessageSource: types.MessageSource{Chat: j1Parsed, Sender: j1Parsed, IsFromMe: false},
+		Type:          types.ReceiptTypeDelivered,
+	})
+	if u, _ := getUnread(chat1); u != 1 {
+		t.Fatalf("expected Delivered receipt not to clear unread, got %d", u)
+	}
+	// Read receipt from OTHER user must NOT clear unread
+	mgr.handleReceiptEvent(nil, &events.Receipt{
+		MessageSource: types.MessageSource{Chat: j1Parsed, Sender: j1Parsed, IsFromMe: false},
+		Type:          types.ReceiptTypeRead,
+	})
+	if u, _ := getUnread(chat1); u != 1 {
+		t.Fatalf("expected other-user Read receipt not to clear unread, got %d", u)
+	}
+	// ReadSelf clears unread
+	mgr.handleReceiptEvent(nil, &events.Receipt{
+		MessageSource: types.MessageSource{Chat: j1Parsed, Sender: j1Parsed, IsFromMe: false},
+		Type:          types.ReceiptTypeReadSelf,
+	})
+	if u, _ := getUnread(chat1); u != 0 {
+		t.Fatalf("expected ReceiptTypeReadSelf to clear unread, got %d", u)
+	}
+	// Read with IsFromMe=true clears unread
+	_ = meta.UpsertChatMessage(StoredChatMessage{AccountID: defaultAccountID, MessageID: "M7", ChatJID: chat1, Body: "Ping 2", Timestamp: 1040})
+	mgr.handleReceiptEvent(nil, &events.Receipt{
+		MessageSource: types.MessageSource{Chat: j1Parsed, Sender: j1Parsed, IsFromMe: true},
+		Type:          types.ReceiptTypeRead,
+	})
+	if u, _ := getUnread(chat1); u != 0 {
+		t.Fatalf("expected self ReceiptTypeRead (IsFromMe=true) to clear unread, got %d", u)
+	}
+
+	// 5. unwrapMessage extracts EphemeralMessage text, while protocol/empty frames are ignored by handleIncomingMessage
+	ephem := &waE2E.Message{
+		EphemeralMessage: &waE2E.FutureProofMessage{
+			Message: &waE2E.Message{Conversation: proto.String("Mensaje temporal real")},
+		},
+	}
+	if got := extractMessageBody(ephem); got != "Mensaje temporal real" {
+		t.Fatalf("expected unwrapped ephemeral text, got %q", got)
+	}
+	j2Parsed, _ := types.ParseJID(chat2)
+	mgr.handleIncomingMessage(nil, &events.Message{
+		Info: types.MessageInfo{
+			MessageSource: types.MessageSource{Chat: j2Parsed, Sender: j2Parsed, IsFromMe: false},
+			ID:            "PROTO_1",
+			Timestamp:     time.Unix(2000, 0),
+		},
+		Message: &waE2E.Message{
+			ProtocolMessage: &waE2E.ProtocolMessage{},
+		},
+	})
+	if u, _ := getUnread(chat2); u != -1 {
+		t.Fatalf("expected protocol frame to be ignored without creating chat/unread, got unread=%d", u)
+	}
+
+	// 6. ReconcileUnreadCounts fixes legacy inflated counters
+	_ = meta.UpsertChatMessage(StoredChatMessage{AccountID: defaultAccountID, MessageID: "R1", ChatJID: chat2, Body: "Viejo", Timestamp: 2000})
+	_ = meta.UpsertChatMessage(StoredChatMessage{AccountID: defaultAccountID, MessageID: "R2", ChatJID: chat2, Body: "Mi respuesta", FromMe: true, Timestamp: 2010})
+	_ = meta.UpsertChatMessage(StoredChatMessage{AccountID: defaultAccountID, MessageID: "R3", ChatJID: chat2, Body: "Nuevo A", Timestamp: 2020})
+	_ = meta.UpsertChatMessage(StoredChatMessage{AccountID: defaultAccountID, MessageID: "R4", ChatJID: chat2, Body: "Nuevo B", Timestamp: 2030})
+	// Simulate legacy inflated DB state: chat2 has 120, chat1 (last_from_me=1) has 18
+	_, _ = meta.db.Exec(`UPDATE chats SET unread_count = 120 WHERE chat_jid = ?`, chat2)
+	_ = meta.UpsertChatMessage(StoredChatMessage{AccountID: defaultAccountID, MessageID: "M8", ChatJID: chat1, Body: "Ultimo mio", FromMe: true, Timestamp: 2050})
+	_, _ = meta.db.Exec(`UPDATE chats SET unread_count = 18 WHERE chat_jid = ?`, chat1)
+
+	meta.ReconcileUnreadCounts()
+	if u, _ := getUnread(chat1); u != 0 {
+		t.Fatalf("expected last_from_me=1 chat reconciled to 0, got %d", u)
+	}
+	if u, _ := getUnread(chat2); u != 2 {
+		t.Fatalf("expected inflated chat2 (120) reconciled to 2 real incoming msgs after last reply, got %d", u)
+	}
+}
+

@@ -163,7 +163,31 @@ func (m *BridgeManager) resolveChatName(ctx context.Context, chatJID types.JID) 
 	return ""
 }
 
+func unwrapMessage(msg *waE2E.Message) *waE2E.Message {
+	cur := msg
+	for i := 0; i < 4 && cur != nil; i++ {
+		switch {
+		case cur.GetEphemeralMessage() != nil && cur.GetEphemeralMessage().GetMessage() != nil:
+			cur = cur.GetEphemeralMessage().GetMessage()
+		case cur.GetViewOnceMessage() != nil && cur.GetViewOnceMessage().GetMessage() != nil:
+			cur = cur.GetViewOnceMessage().GetMessage()
+		case cur.GetViewOnceMessageV2() != nil && cur.GetViewOnceMessageV2().GetMessage() != nil:
+			cur = cur.GetViewOnceMessageV2().GetMessage()
+		case cur.GetViewOnceMessageV2Extension() != nil && cur.GetViewOnceMessageV2Extension().GetMessage() != nil:
+			cur = cur.GetViewOnceMessageV2Extension().GetMessage()
+		case cur.GetDocumentWithCaptionMessage() != nil && cur.GetDocumentWithCaptionMessage().GetMessage() != nil:
+			cur = cur.GetDocumentWithCaptionMessage().GetMessage()
+		case cur.GetEditedMessage() != nil && cur.GetEditedMessage().GetMessage() != nil:
+			cur = cur.GetEditedMessage().GetMessage()
+		default:
+			return cur
+		}
+	}
+	return cur
+}
+
 func extractMessageBody(msg *waE2E.Message) string {
+	msg = unwrapMessage(msg)
 	if msg == nil {
 		return ""
 	}
@@ -422,8 +446,27 @@ func (m *BridgeManager) handleIncomingMessage(cli *whatsmeow.Client, evt *events
 	}
 	chatJIDStr := canonicalChat.String()
 
+	innerMsg := unwrapMessage(evt.Message)
+	if innerMsg == nil {
+		return
+	}
+
+	// Skip pure protocol / encryption control frames (key rotation, revokes, ephemeral settings, etc.)
+	if innerMsg.GetProtocolMessage() != nil || innerMsg.GetSenderKeyDistributionMessage() != nil {
+		if extractMessageBody(innerMsg) == "" &&
+			innerMsg.GetImageMessage() == nil &&
+			innerMsg.GetVideoMessage() == nil &&
+			innerMsg.GetAudioMessage() == nil &&
+			innerMsg.GetDocumentMessage() == nil &&
+			innerMsg.GetStickerMessage() == nil &&
+			innerMsg.GetLocationMessage() == nil &&
+			innerMsg.GetContactMessage() == nil {
+			return
+		}
+	}
+
 	chatName := m.resolveChatName(ctx, canonicalChat)
-	body := extractMessageBody(evt.Message)
+	body := extractMessageBody(innerMsg)
 	allowedForAutomation := shouldProcessIncoming(IncomingFilterMeta{
 		Mode:              cfg.IncomingMessagesMode,
 		AllowedGroups:     cfg.AllowedGroups,
@@ -443,7 +486,7 @@ func (m *BridgeManager) handleIncomingMessage(cli *whatsmeow.Client, evt *events
 
 	mediaPath, mediaFilename, mediaMime, hasMedia := "", "", "", false
 	if allowedForAutomation || evt.Info.IsFromMe {
-		mediaPath, mediaFilename, mediaMime, hasMedia = m.downloadIncomingMedia(ctx, cli, string(evt.Info.ID), evt.Message, cfg)
+		mediaPath, mediaFilename, mediaMime, hasMedia = m.downloadIncomingMedia(ctx, cli, string(evt.Info.ID), innerMsg, cfg)
 	}
 
 	msgType := "text"
@@ -460,14 +503,19 @@ func (m *BridgeManager) handleIncomingMessage(cli *whatsmeow.Client, evt *events
 		default:
 			msgType = "document"
 		}
-	} else if evt.Message.GetLocationMessage() != nil {
+	} else if innerMsg.GetLocationMessage() != nil {
 		msgType = "location"
-	} else if evt.Message.GetContactMessage() != nil {
+	} else if innerMsg.GetContactMessage() != nil {
 		msgType = "contact"
 	}
 
+	// Ignore empty non-content system/sync frames so they never store "[text]" or inflate unread_count
+	if strings.TrimSpace(body) == "" && !hasMedia && msgType == "text" {
+		return
+	}
+
 	replyToID := ""
-	if ext := evt.Message.GetExtendedTextMessage(); ext != nil && ext.GetContextInfo() != nil {
+	if ext := innerMsg.GetExtendedTextMessage(); ext != nil && ext.GetContextInfo() != nil {
 		replyToID = ext.GetContextInfo().GetStanzaID()
 	}
 
@@ -486,7 +534,7 @@ func (m *BridgeManager) handleIncomingMessage(cli *whatsmeow.Client, evt *events
 			MediaPath:     mediaPath,
 			MediaFilename: mediaFilename,
 			MediaMimetype: mediaMime,
-			MediaMetaJSON: extractMediaDownloadMeta(evt.Message),
+			MediaMetaJSON: extractMediaDownloadMeta(innerMsg),
 			ReplyToID:     replyToID,
 			ChatName:      chatName,
 			IsGroup:       isGroup,

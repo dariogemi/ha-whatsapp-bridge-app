@@ -222,7 +222,80 @@ func OpenMetaStore(dbPath string) (*MetaStore, error) {
 		_, _ = db.Exec(ddl)
 	}
 
-	return &MetaStore{db: db}, nil
+	ms := &MetaStore{db: db}
+	ms.reconcileInflatedUnreadOnce()
+	return ms, nil
+}
+
+// reconcileInflatedUnreadOnce repairs legacy inflated unread_count values on upgrade to v2.12.1.
+func (s *MetaStore) reconcileInflatedUnreadOnce() {
+	if s == nil || s.db == nil {
+		return
+	}
+	const kvKey = "unread_reconcile_v2_12_1"
+	if s.GetMetaKV(kvKey) == "done" {
+		return
+	}
+	s.ReconcileUnreadCounts()
+	_ = s.SetMetaKV(kvKey, "done")
+}
+
+// ReconcileUnreadCounts resets unread_count on chats whose latest message is from the user
+// and caps remaining positive unread counts to the number of real incoming messages received
+// after the user's latest reply in that chat.
+func (s *MetaStore) ReconcileUnreadCounts() {
+	if s == nil || s.db == nil {
+		return
+	}
+	// 1. Chats where we sent the last message cannot have unacknowledged incoming unread messages
+	_, _ = s.db.Exec(`UPDATE chats SET unread_count = 0 WHERE last_from_me = 1 AND unread_count > 0`)
+
+	// 2. Cap remaining positive unread counts against actual incoming messages since our last reply
+	rows, err := s.db.Query(`SELECT account_id, chat_jid, unread_count FROM chats WHERE unread_count > 0`)
+	if err != nil {
+		return
+	}
+	type chatRow struct {
+		accID  string
+		jid    string
+		unread int
+	}
+	var targets []chatRow
+	for rows.Next() {
+		var r chatRow
+		if err := rows.Scan(&r.accID, &r.jid, &r.unread); err == nil {
+			targets = append(targets, r)
+		}
+	}
+	_ = rows.Close()
+
+	for _, t := range targets {
+		var totalMsgs int
+		if err := s.db.QueryRow(
+			`SELECT COUNT(*) FROM messages WHERE account_id = ? AND chat_jid = ?`,
+			t.accID, t.jid,
+		).Scan(&totalMsgs); err != nil || totalMsgs == 0 {
+			continue
+		}
+		var lastOwnTS int64
+		_ = s.db.QueryRow(
+			`SELECT COALESCE(MAX(timestamp), 0) FROM messages WHERE account_id = ? AND chat_jid = ? AND from_me = 1`,
+			t.accID, t.jid,
+		).Scan(&lastOwnTS)
+
+		var realUnread int
+		if err := s.db.QueryRow(
+			`SELECT COUNT(*) FROM messages
+			 WHERE account_id = ? AND chat_jid = ? AND from_me = 0 AND timestamp > ?
+			   AND (TRIM(body) != '' OR has_media = 1 OR msg_type != 'text')`,
+			t.accID, t.jid, lastOwnTS,
+		).Scan(&realUnread); err == nil && realUnread < t.unread {
+			_, _ = s.db.Exec(
+				`UPDATE chats SET unread_count = ? WHERE account_id = ? AND chat_jid = ?`,
+				realUnread, t.accID, t.jid,
+			)
+		}
+	}
 }
 
 func (s *MetaStore) Close() error {
@@ -422,6 +495,12 @@ func (s *MetaStore) UpsertChatMessage(msg StoredChatMessage) error {
 		}
 	}
 
+	var existed int
+	_ = s.db.QueryRow(
+		`SELECT 1 FROM messages WHERE account_id = ? AND message_id = ?`,
+		accID, msg.MessageID,
+	).Scan(&existed)
+
 	_, err := s.db.Exec(
 		`INSERT INTO messages (
 			account_id, message_id, chat_jid, sender, sender_name, body, msg_type,
@@ -463,7 +542,7 @@ func (s *MetaStore) UpsertChatMessage(msg StoredChatMessage) error {
 		chatName = strings.TrimSpace(msg.SenderName)
 	}
 	unreadDelta := 1
-	if msg.FromMe {
+	if msg.FromMe || existed == 1 {
 		unreadDelta = 0
 	}
 
@@ -480,7 +559,14 @@ func (s *MetaStore) UpsertChatMessage(msg StoredChatMessage) error {
 			last_message_type = CASE WHEN excluded.last_ts >= chats.last_ts THEN excluded.last_message_type ELSE chats.last_message_type END,
 			last_from_me = CASE WHEN excluded.last_ts >= chats.last_ts THEN excluded.last_from_me ELSE chats.last_from_me END,
 			last_ts = CASE WHEN excluded.last_ts >= chats.last_ts THEN excluded.last_ts ELSE chats.last_ts END,
-			unread_count = chats.unread_count + excluded.unread_count`,
+			unread_count = CASE
+				WHEN excluded.last_from_me = 1 AND excluded.last_ts >= chats.last_ts THEN 0
+				ELSE chats.unread_count + excluded.unread_count
+			END,
+			marked_unread = CASE
+				WHEN excluded.last_from_me = 1 AND excluded.last_ts >= chats.last_ts THEN 0
+				ELSE chats.marked_unread
+			END`,
 		accID, msg.ChatJID, chatName, boolToInt(msg.IsGroup), boolToInt(msg.IsChannel),
 		preview, msgType, boolToInt(msg.FromMe), ts, unreadDelta,
 	)
@@ -612,7 +698,7 @@ func (s *MetaStore) UpsertChatMeta(c StoredChat) error {
 			last_message_type = CASE WHEN excluded.last_message != '' AND excluded.last_ts >= chats.last_ts THEN excluded.last_message_type ELSE chats.last_message_type END,
 			last_from_me = CASE WHEN excluded.last_message != '' AND excluded.last_ts >= chats.last_ts THEN excluded.last_from_me ELSE chats.last_from_me END,
 			last_ts = CASE WHEN excluded.last_ts > chats.last_ts THEN excluded.last_ts ELSE chats.last_ts END,
-			unread_count = CASE WHEN excluded.unread_count > chats.unread_count THEN excluded.unread_count ELSE chats.unread_count END,
+			unread_count = CASE WHEN excluded.last_ts >= chats.last_ts THEN excluded.unread_count ELSE chats.unread_count END,
 			archived = excluded.archived,
 			pinned = excluded.pinned,
 			pinned_at = excluded.pinned_at,
@@ -1024,7 +1110,11 @@ func (s *MetaStore) MergeChatJID(accountID, oldJID, newJID string) error {
 				last_message_type = CASE WHEN excluded.last_ts > chats.last_ts THEN excluded.last_message_type ELSE chats.last_message_type END,
 				last_from_me = CASE WHEN excluded.last_ts > chats.last_ts THEN excluded.last_from_me ELSE chats.last_from_me END,
 				last_ts = MAX(chats.last_ts, excluded.last_ts),
-				unread_count = MAX(chats.unread_count, excluded.unread_count),
+				unread_count = CASE
+					WHEN (CASE WHEN excluded.last_ts > chats.last_ts THEN excluded.last_from_me ELSE chats.last_from_me END) = 1 THEN 0
+					WHEN excluded.last_ts > chats.last_ts THEN excluded.unread_count
+					ELSE chats.unread_count
+				END,
 				archived = CASE WHEN chats.archived = 1 OR excluded.archived = 1 THEN 1 ELSE 0 END,
 				pinned = CASE WHEN chats.pinned = 1 OR excluded.pinned = 1 THEN 1 ELSE 0 END,
 				pinned_at = MAX(chats.pinned_at, excluded.pinned_at),

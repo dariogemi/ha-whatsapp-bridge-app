@@ -67,6 +67,7 @@ func firstNonEmpty(vals ...string) string {
 }
 
 func detectHistoryMessageTypeAndMedia(msg *waE2E.Message) (msgType string, hasMedia bool, fname string, mimeType string) {
+	msg = unwrapMessage(msg)
 	if msg == nil {
 		return "text", false, "", ""
 	}
@@ -218,7 +219,7 @@ func (m *BridgeManager) handleHistorySync(cli *whatsmeow.Client, evt *events.His
 			if key == nil || strings.TrimSpace(key.GetID()) == "" {
 				continue
 			}
-			inner := wmi.GetMessage()
+			inner := unwrapMessage(wmi.GetMessage())
 			body := extractMessageBody(inner)
 			msgType, hasMedia, mFname, mMime := detectHistoryMessageTypeAndMedia(inner)
 			if body == "" && !hasMedia && msgType == "text" {
@@ -334,6 +335,59 @@ func (m *BridgeManager) handleMarkChatAsReadEvent(cli *whatsmeow.Client, evt *ev
 	if !evt.FromFullSync {
 		m.broadcastChatsSynced("mark_read")
 	}
+}
+
+func isSelfReadReceipt(cli *whatsmeow.Client, evt *events.Receipt) bool {
+	if evt == nil {
+		return false
+	}
+	switch evt.Type {
+	case types.ReceiptTypeReadSelf, types.ReceiptTypePlayedSelf:
+		return true
+	case types.ReceiptTypeRead, types.ReceiptTypePlayed:
+		if evt.IsFromMe {
+			return true
+		}
+		if cli != nil && cli.Store != nil {
+			senderUser := evt.Sender.ToNonAD().User
+			if senderUser != "" {
+				if cli.Store.ID != nil && senderUser == cli.Store.ID.ToNonAD().User {
+					return true
+				}
+				if !cli.Store.LID.IsEmpty() && senderUser == cli.Store.LID.ToNonAD().User {
+					return true
+				}
+			}
+		}
+		return false
+	default:
+		return false
+	}
+}
+
+func (m *BridgeManager) handleReceiptEvent(cli *whatsmeow.Client, evt *events.Receipt) {
+	if evt == nil || m.meta == nil || !isSelfReadReceipt(cli, evt) {
+		return
+	}
+	if evt.Chat == types.StatusBroadcastJID || evt.Chat.Server == types.BroadcastServer {
+		return
+	}
+	ctx := context.Background()
+	pnHint := ""
+	if evt.RecipientAlt.Server == types.DefaultUserServer && evt.RecipientAlt.User != "" {
+		pnHint = evt.RecipientAlt.String()
+	} else if evt.SenderAlt.Server == types.DefaultUserServer && evt.Chat.User == evt.Sender.User {
+		pnHint = evt.SenderAlt.String()
+	}
+	jid := normalizeChatJID(ctx, cli, evt.Chat.String(), pnHint)
+	if jid.IsEmpty() {
+		jid = evt.Chat.ToNonAD()
+	}
+	if jid.IsEmpty() {
+		return
+	}
+	_ = m.meta.MarkChatRead(m.AccountID(), jid.String())
+	m.broadcastChatsSynced("read_self")
 }
 
 func (m *BridgeManager) handleContactEvent(cli *whatsmeow.Client, evt *events.Contact) {
