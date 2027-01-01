@@ -1640,3 +1640,53 @@ func TestUnreadCountAccuracyReadReceiptsAndReconciliation(t *testing.T) {
 	}
 }
 
+func TestAuditStatusPrivacyAgainstList(t *testing.T) {
+	listMembers := []StatusPrivacyMember{
+		{JID: "59899111222@s.whatsapp.net", Phone: "59899111222", Name: "Ana"},
+		{JID: "59899333444@s.whatsapp.net", Phone: "59899333444", Name: "Beto"},
+		{JID: "120363012345678901@g.us", Name: "Grupo Oficina", IsGroup: true},
+	}
+
+	// 1. Blacklist mode: Ana is excluded, Beto can still see status, group is skipped
+	blAudit := auditStatusPrivacyAgainstList(
+		types.StatusPrivacyTypeBlacklist,
+		[]StatusPrivacyMember{{JID: "59899111222@s.whatsapp.net", Phone: "59899111222", Name: "Ana"}},
+		"Trabajo",
+		"10",
+		true,
+		listMembers,
+	)
+	if !blAudit.ListFound || blAudit.TotalContactsInList != 2 || blAudit.SkippedGroups != 1 || blAudit.ExcludedCount != 1 || blAudit.VisibleCount != 1 {
+		t.Fatalf("unexpected blacklist audit: %+v", blAudit)
+	}
+	if blAudit.VisibleContacts[0].Name != "Beto" || blAudit.ExcludedContacts[0].Name != "Ana" {
+		t.Fatalf("expected Beto visible and Ana excluded, got %+v", blAudit)
+	}
+
+	// 2. Whitelist mode: only Beto is allowed, so Ana is excluded
+	wlAudit := auditStatusPrivacyAgainstList(
+		types.StatusPrivacyTypeWhitelist,
+		[]StatusPrivacyMember{{JID: "59899333444@s.whatsapp.net", Phone: "59899333444", Name: "Beto"}},
+		"Trabajo",
+		"10",
+		true,
+		listMembers,
+	)
+	if wlAudit.ExcludedCount != 1 || wlAudit.ExcludedContacts[0].Name != "Ana" || wlAudit.VisibleCount != 1 || wlAudit.VisibleContacts[0].Name != "Beto" {
+		t.Fatalf("unexpected whitelist audit: %+v", wlAudit)
+	}
+
+	// 3. Contacts mode: everyone in list can see status
+	allAudit := auditStatusPrivacyAgainstList(
+		types.StatusPrivacyTypeContacts,
+		nil,
+		"Trabajo",
+		"10",
+		true,
+		listMembers,
+	)
+	if allAudit.ExcludedCount != 0 || allAudit.VisibleCount != 2 {
+		t.Fatalf("unexpected contacts audit: %+v", allAudit)
+	}
+}
+

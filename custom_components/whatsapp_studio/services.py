@@ -319,6 +319,13 @@ MARK_CHAT_READ_SCHEMA = vol.Schema(
     }
 )
 
+GET_STATUS_PRIVACY_SCHEMA = vol.Schema(
+    {
+        vol.Optional("config_entry_id"): cv.string,
+        vol.Optional("list_name", default=""): cv.string,
+    }
+)
+
 
 def _resolve_coordinator(hass: HomeAssistant, entry_id: str | None) -> WhatsAppStudioCoordinator:
     raw = hass.data.get(DOMAIN, {})
@@ -934,6 +941,13 @@ async def _call_mark_chat_read(
     return await coord.client.async_mark_chat_read(chat_jid)
 
 
+async def _call_get_status_privacy(
+    coord: WhatsAppStudioCoordinator, data: dict[str, Any]
+) -> dict[str, Any]:
+    list_name = str(data.get("list_name") or "").strip()
+    return await coord.client.async_get_status_privacy(list_name=list_name)
+
+
 def _client_forwarder(
     method_getter: Callable[[WhatsAppStudioClient], Callable[[dict[str, Any]], Awaitable[dict[str, Any]]]]
 ) -> Callable[[WhatsAppStudioCoordinator, dict[str, Any]], Awaitable[dict[str, Any]]]:
@@ -975,6 +989,7 @@ async def async_register_services(hass: HomeAssistant) -> None:
         "get_chats": (GET_CHATS_SCHEMA, _call_get_chats),
         "get_chat_messages": (GET_CHAT_MESSAGES_SCHEMA, _call_get_chat_messages),
         "mark_chat_read": (MARK_CHAT_READ_SCHEMA, _call_mark_chat_read),
+        "get_status_privacy": (GET_STATUS_PRIVACY_SCHEMA, _call_get_status_privacy),
     }
 
     for service_name, (schema, handler) in registry.items():

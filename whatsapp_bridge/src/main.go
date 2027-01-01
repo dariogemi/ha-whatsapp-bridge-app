@@ -773,6 +773,7 @@ func (m *BridgeManager) buildMux() http.Handler {
 	mux.HandleFunc("/admin", serveEmbeddedUI)
 	mux.HandleFunc("/health", m.handleHealth)
 	mux.HandleFunc("/api/status", m.handleStatus)
+	mux.HandleFunc("/api/status-privacy", m.handleStatusPrivacy)
 	mux.HandleFunc("/qr.png", m.serveQRHandler)
 	mux.HandleFunc("/api/qr.png", m.serveQRHandler)
 	mux.HandleFunc("/api/pair-phone", m.handlePairPhone)
@@ -900,6 +901,7 @@ func (r *AccountRegistry) buildMux() http.Handler {
 
 	// Account-scoped REST endpoints (defaulting to 'default' for 100% v1.x compatibility)
 	mux.HandleFunc("/api/status", r.forAccount((*BridgeManager).handleStatus))
+	mux.HandleFunc("/api/status-privacy", r.forAccount((*BridgeManager).handleStatusPrivacy))
 	mux.HandleFunc("/api/pair-phone", r.forAccount((*BridgeManager).handlePairPhone))
 	mux.HandleFunc("/api/reconnect", r.forAccount((*BridgeManager).handleReconnect))
 	mux.HandleFunc("/api/logout", r.forAccount((*BridgeManager).handleLogout))

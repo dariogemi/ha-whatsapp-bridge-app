@@ -879,3 +879,272 @@ func (m *BridgeManager) handleMessageByID(w http.ResponseWriter, r *http.Request
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 	}
 }
+
+type StatusPrivacyMember struct {
+	JID       string `json:"jid"`
+	Phone     string `json:"phone,omitempty"`
+	Name      string `json:"name,omitempty"`
+	IsGroup   bool   `json:"-"`
+	IsChannel bool   `json:"-"`
+}
+
+type StatusPrivacySettingSummary struct {
+	Mode      string                `json:"mode"`
+	IsDefault bool                  `json:"is_default"`
+	Count     int                   `json:"count"`
+	Entries   []StatusPrivacyMember `json:"entries"`
+}
+
+type StatusPrivacyListAudit struct {
+	ListName            string                `json:"list_name"`
+	ListID              string                `json:"list_id,omitempty"`
+	ListFound           bool                  `json:"list_found"`
+	Mode                string                `json:"mode"`
+	TotalContactsInList int                   `json:"total_contacts_in_list"`
+	ExcludedCount       int                   `json:"excluded_count"`
+	VisibleCount        int                   `json:"visible_count"`
+	SkippedGroups       int                   `json:"skipped_groups"`
+	ExcludedContacts    []StatusPrivacyMember `json:"excluded_contacts"`
+	VisibleContacts     []StatusPrivacyMember `json:"visible_contacts"`
+}
+
+func auditStatusPrivacyAgainstList(
+	mode types.StatusPrivacyType,
+	privacyEntries []StatusPrivacyMember,
+	listName string,
+	listID string,
+	listFound bool,
+	listMembers []StatusPrivacyMember,
+) StatusPrivacyListAudit {
+	audit := StatusPrivacyListAudit{
+		ListName:         listName,
+		ListID:           listID,
+		ListFound:        listFound,
+		Mode:             string(mode),
+		ExcludedContacts: []StatusPrivacyMember{},
+		VisibleContacts:  []StatusPrivacyMember{},
+	}
+	if !listFound {
+		return audit
+	}
+
+	inListByJID := make(map[string]bool, len(privacyEntries))
+	inListByPhone := make(map[string]bool, len(privacyEntries))
+	for _, pe := range privacyEntries {
+		if j := strings.ToLower(strings.TrimSpace(pe.JID)); j != "" {
+			inListByJID[j] = true
+		}
+		if p := strings.TrimSpace(pe.Phone); p != "" {
+			inListByPhone[p] = true
+		}
+	}
+
+	for _, member := range listMembers {
+		if member.IsGroup || member.IsChannel || strings.HasSuffix(member.JID, "@g.us") || strings.HasSuffix(member.JID, "@newsletter") {
+			audit.SkippedGroups++
+			continue
+		}
+		audit.TotalContactsInList++
+		matched := inListByJID[strings.ToLower(strings.TrimSpace(member.JID))] ||
+			(member.Phone != "" && inListByPhone[strings.TrimSpace(member.Phone)])
+
+		isExcluded := false
+		switch mode {
+		case types.StatusPrivacyTypeBlacklist:
+			isExcluded = matched
+		case types.StatusPrivacyTypeWhitelist:
+			isExcluded = !matched
+		default: // contacts
+			isExcluded = false
+		}
+		if isExcluded {
+			audit.ExcludedContacts = append(audit.ExcludedContacts, member)
+		} else {
+			audit.VisibleContacts = append(audit.VisibleContacts, member)
+		}
+	}
+	audit.ExcludedCount = len(audit.ExcludedContacts)
+	audit.VisibleCount = len(audit.VisibleContacts)
+	return audit
+}
+
+func (m *BridgeManager) handleStatusPrivacy(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if !m.checkAPIKey(r, false) {
+		writeJSON(w, http.StatusUnauthorized, map[string]interface{}{"ok": false, "details": "Invalid or missing API Key"})
+		return
+	}
+
+	m.mu.RLock()
+	cli := m.client
+	m.mu.RUnlock()
+	if cli == nil || !cli.IsConnected() || !cli.IsLoggedIn() {
+		writeJSON(w, http.StatusBadGateway, map[string]interface{}{"ok": false, "details": "WhatsApp is not connected"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+
+	settings, err := cli.GetStatusPrivacy(ctx)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]interface{}{"ok": false, "details": fmt.Sprintf("Failed to fetch status privacy: %v", err)})
+		return
+	}
+	if len(settings) == 0 {
+		settings = []types.StatusPrivacy{{Type: types.StatusPrivacyTypeContacts, IsDefault: true}}
+	}
+
+	// Build name index from contacts & local meta chats
+	nameByJID := make(map[string]string)
+	if m.meta != nil {
+		if chats, cerr := m.meta.ListChats(m.AccountID(), 2000); cerr == nil {
+			for _, ch := range chats {
+				if strings.TrimSpace(ch.Name) != "" {
+					nameByJID[strings.ToLower(ch.ChatJID)] = strings.TrimSpace(ch.Name)
+				}
+			}
+		}
+	}
+	if cli.Store != nil && cli.Store.Contacts != nil {
+		if allContacts, cerr := cli.Store.Contacts.GetAllContacts(ctx); cerr == nil {
+			for rawJID, info := range allContacts {
+				disp := firstNonEmpty(info.FullName, info.FirstName, info.BusinessName, info.PushName)
+				if disp == "" {
+					continue
+				}
+				norm := normalizeChatJID(ctx, cli, rawJID.String(), "")
+				if !norm.IsEmpty() {
+					nameByJID[strings.ToLower(norm.ToNonAD().String())] = disp
+				}
+				nameByJID[strings.ToLower(rawJID.ToNonAD().String())] = disp
+			}
+		}
+	}
+
+	resolveMember := func(rawJID types.JID) StatusPrivacyMember {
+		norm := normalizeChatJID(ctx, cli, rawJID.String(), "")
+		if norm.IsEmpty() {
+			norm = rawJID.ToNonAD()
+		} else {
+			norm = norm.ToNonAD()
+		}
+		jStr := norm.String()
+		phone := ""
+		if norm.Server == types.DefaultUserServer {
+			phone = norm.User
+		}
+		name := nameByJID[strings.ToLower(jStr)]
+		if name == "" {
+			name = nameByJID[strings.ToLower(rawJID.ToNonAD().String())]
+		}
+		if name == "" {
+			name = firstNonEmpty(phone, norm.User)
+		}
+		return StatusPrivacyMember{
+			JID:   jStr,
+			Phone: phone,
+			Name:  name,
+		}
+	}
+
+	summaries := make([]StatusPrivacySettingSummary, 0, len(settings))
+	for _, st := range settings {
+		entries := make([]StatusPrivacyMember, 0, len(st.List))
+		seen := make(map[string]bool, len(st.List))
+		for _, j := range st.List {
+			if j.IsEmpty() {
+				continue
+			}
+			mem := resolveMember(j)
+			key := strings.ToLower(mem.JID)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			entries = append(entries, mem)
+		}
+		sort.Slice(entries, func(i, j int) bool {
+			return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
+		})
+		summaries = append(summaries, StatusPrivacySettingSummary{
+			Mode:      string(st.Type),
+			IsDefault: st.IsDefault,
+			Count:     len(entries),
+			Entries:   entries,
+		})
+	}
+
+	primary := summaries[0]
+	resp := map[string]interface{}{
+		"ok":           true,
+		"mode":         primary.Mode,
+		"is_default":   primary.IsDefault,
+		"count":        primary.Count,
+		"entries":      primary.Entries,
+		"all_settings": summaries,
+		"note":         "WhatsApp only allows modifying global Status privacy from the primary phone (Settings -> Privacy -> Status).",
+	}
+
+	if listQuery := strings.TrimSpace(r.URL.Query().Get("list_name")); listQuery != "" && m.meta != nil {
+		lists, _ := m.meta.ListChatLists(m.AccountID())
+		matchedID := ""
+		matchedName := listQuery
+		for _, l := range lists {
+			if strings.EqualFold(strings.TrimSpace(l.Name), listQuery) || strings.EqualFold(strings.TrimSpace(l.ListID), listQuery) {
+				matchedID = l.ListID
+				matchedName = firstNonEmpty(strings.TrimSpace(l.Name), l.ListID)
+				break
+			}
+		}
+
+		var listMembers []StatusPrivacyMember
+		if matchedID != "" {
+			chats, _ := m.meta.ListChats(m.AccountID(), 2000)
+			for _, ch := range chats {
+				hasList := false
+				for _, lid := range ch.ListIDs {
+					if lid == matchedID {
+						hasList = true
+						break
+					}
+				}
+				if !hasList {
+					continue
+				}
+				parsedJID, perr := types.ParseJID(ch.ChatJID)
+				mem := StatusPrivacyMember{
+					JID:       ch.ChatJID,
+					Name:      strings.TrimSpace(ch.Name),
+					IsGroup:   ch.IsGroup,
+					IsChannel: ch.IsChannel,
+				}
+				if perr == nil && !ch.IsGroup && !ch.IsChannel {
+					res := resolveMember(parsedJID)
+					mem.JID = res.JID
+					mem.Phone = res.Phone
+					mem.Name = firstNonEmpty(strings.TrimSpace(ch.Name), res.Name)
+				}
+				listMembers = append(listMembers, mem)
+			}
+			sort.Slice(listMembers, func(i, j int) bool {
+				return strings.ToLower(listMembers[i].Name) < strings.ToLower(listMembers[j].Name)
+			})
+		}
+
+		audit := auditStatusPrivacyAgainstList(
+			settings[0].Type,
+			primary.Entries,
+			matchedName,
+			matchedID,
+			matchedID != "",
+			listMembers,
+		)
+		resp["list_audit"] = audit
+	}
+
+	writeJSON(w, http.StatusOK, resp)
+}

@@ -891,3 +891,22 @@ mark_chat_read:
       name: Recipient Phone
       selector:
         text:
+
+get_status_privacy:
+  name: Get Status Privacy & List Audit
+  description: >
+    Read your current WhatsApp Status privacy settings (contacts, blacklist, or whitelist) and
+    optionally cross-check a WhatsApp custom list (e.g. "Trabajo") to see which contacts are
+    already excluded and which can still see your Status updates.
+  fields:
+    config_entry_id:
+      name: Bridge Instance
+      selector:
+        config_entry:
+          integration: whatsapp_studio
+    list_name:
+      name: WhatsApp List Name or ID (Optional)
+      description: Optional WhatsApp list name or ID to audit against your Status privacy list.
+      example: "Trabajo"
+      selector:
+        text:

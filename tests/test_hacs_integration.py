@@ -94,7 +94,7 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
         self.assertTrue(data["config_flow"])
         self.assertEqual(data["requirements"], [])
         self.assertEqual(data["iot_class"], "local_push")
-        self.assertEqual(data["version"], "2.12.1")
+        self.assertEqual(data["version"], "2.13.0")
         self.assertIn("messaging_notifications.chat_apps", data.get("categories", []))
         self.assertEqual(data.get("dependencies"), ["frontend", "http", "websocket_api"])
 
@@ -196,6 +196,7 @@ class TestHACSManifestSchemasAndBlueprints(unittest.TestCase):
             "get_chats",
             "get_chat_messages",
             "mark_chat_read",
+            "get_status_privacy",
         }
         self.assertEqual(set(services.keys()), expected)
         self.assertIn("expiration", services["send_message"]["fields"])
@@ -1510,6 +1511,34 @@ class TestClientAPIAndAssistBridge(unittest.TestCase):
         self.assertEqual(by_id["AUD_NOISE"]["transcript"], self.assist.UNINTELLIGIBLE_AUDIO_MARKER)
         self.assertEqual(client.saved.get("AUD_NOISE"), self.assist.UNINTELLIGIBLE_AUDIO_MARKER)
         self.assertNotIn("AUD_OVER_CAP", calls)
+
+    def test_get_status_privacy_service(self) -> None:
+        class _FakeClient:
+            def __init__(self):
+                self.called_list = None
+
+            async def async_get_status_privacy(self, list_name: str = ""):
+                self.called_list = list_name
+                return {
+                    "ok": True,
+                    "mode": "blacklist",
+                    "count": 1,
+                    "entries": [{"jid": "59899111222@s.whatsapp.net", "phone": "59899111222", "name": "Ana"}],
+                    "list_audit": {
+                        "list_name": list_name,
+                        "list_found": True,
+                        "total_contacts_in_list": 2,
+                        "excluded_count": 1,
+                        "visible_count": 1,
+                    },
+                }
+
+        client = _FakeClient()
+        coord = types.SimpleNamespace(hass=None, client=client)
+        res = asyncio.run(self.services._call_get_status_privacy(coord, {"list_name": "Trabajo"}))
+        self.assertTrue(res["ok"])
+        self.assertEqual(client.called_list, "Trabajo")
+        self.assertEqual(res["list_audit"]["visible_count"], 1)
 
 
 if __name__ == "__main__":

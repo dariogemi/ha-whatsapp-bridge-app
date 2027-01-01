@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.13.0 — WhatsApp Status Privacy Audit & Custom List Cross-Check (`whatsapp_studio.get_status_privacy`)
+- **Status Privacy Endpoint in Go (`chats.go`, `main.go`):** Added `GET /api/status-privacy` (optional `?list_name=<name|id>`) backed by `whatsmeow` `GetStatusPrivacy`, resolving contact names/numbers and cross-checking any WhatsApp custom list (e.g., `Trabajo`) to report which individual contacts are already excluded and which can still see your Status updates (skipping group chats).
+- **Home Assistant Action (`api.py`, `services.py`, `services.yaml`):** Exposed `whatsapp_studio.get_status_privacy` with optional `list_name` and `SupportsResponse.OPTIONAL`, ready for Assist/AI Inbox privacy audits.
+
 ## 2.12.1 — Accurate Unread Counts, Phone Read-Receipt Sync & Ephemeral Message Unwrapping
 - **Phone Read-Receipt Sync (`main.go`, `sync.go`):** Handles `*events.Receipt` (`ReceiptTypeReadSelf`, `ReceiptTypePlayedSelf`, and self `ReceiptTypeRead` / `ReceiptTypePlayed`) so opening and reading a chat on your phone immediately clears `unread_count` in SQLite and updates the dashboard/AI Inbox in real time.
 - **Reply Reset, Duplicate Protection & Authoritative HistorySync (`meta_store.go`):**

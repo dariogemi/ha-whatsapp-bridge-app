@@ -291,6 +291,14 @@ class WhatsAppStudioClient:
             timeout_sec=10,
         )
 
+    async def async_get_status_privacy(self, list_name: str = "") -> dict[str, Any]:
+        params: dict[str, str] = {}
+        if str(list_name or "").strip():
+            params["list_name"] = str(list_name).strip()
+        return await self._request(
+            "GET", "/api/status-privacy", params=params or None, timeout_sec=15
+        )
+
     async def async_get_media_bytes(
         self, message_id: str, fmt: str = "", max_bytes: int = 25 * 1024 * 1024
     ) -> tuple[bytes, str]:
